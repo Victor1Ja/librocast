@@ -30,7 +30,7 @@ const schema = z.object({
   TTS_PROVIDER: z.enum(["elevenlabs"]).default("elevenlabs"),
   ELEVENLABS_API_KEY: optional,
   ELEVENLABS_MODEL: z.string().default("eleven_v4"),
-  TTS_USD_PER_1K_CHARS: z.coerce.number().nonnegative().default(0.15),
+  ELEVENLABS_USD_PER_1K_CREDITS: z.coerce.number().nonnegative().default(0.2),
   WORKER_CONCURRENCY: z.coerce.number().int().positive().default(1),
   MAX_UPLOAD_MB: z.coerce.number().int().positive().default(100),
 });

@@ -2,15 +2,24 @@ import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { books, chapters, costLedger, episodes, voiceProfiles } from "@/lib/db/schema";
 import { env } from "@/lib/env";
-import { analyzeStyle, BookStyle, type DialogueLine, PROMPT_VERSION, writeDialogue } from "@/lib/providers/llm";
-import { composeTheme, SFX_SECONDS, sfxKey, synthesizeSfx, THEME_MS } from "@/lib/providers/sound";
+import { analyzeStyle, type BookStyle, type DialogueLine, parseStyle, PROMPT_VERSION, writeDialogue } from "@/lib/providers/llm";
+import { composeTheme, sfxKey, synthesizeSfx } from "@/lib/providers/sound";
 import { blockKey, synthesizeBlock, toBlocks, type VoicedLine } from "@/lib/providers/tts";
 import { keys } from "@/lib/storage/keys";
 import { exists, getBytes, getText, putObject } from "@/lib/storage/s3";
 import { defaultVoiceProfile, languageName } from "@/lib/voices";
 import { assembleEpisode } from "./assemble";
 import { extractEpub } from "./epub";
-import { llmUsd, targetDialogueChars } from "./estimate";
+import {
+  CREDITS,
+  creditsUsd,
+  estimateBookSetup,
+  llmUsd,
+  MAX_SFX_PER_EPISODE,
+  SFX_SECONDS,
+  targetDialogueChars,
+  THEME_SECONDS,
+} from "./estimate";
 import { extractPdf } from "./pdf";
 import { detectFormat, RejectedFileError } from "./types";
 
@@ -105,8 +114,8 @@ const STYLE_EXCERPT_CHARS = 6000;
 
 /** Reads excerpts spread across the book once and stores how it tells its story. */
 async function ensureBookStyle(book: typeof books.$inferSelect): Promise<BookStyle> {
-  const known = BookStyle.safeParse(book.style);
-  if (known.success) return known.data;
+  const known = parseStyle(book.style);
+  if (known) return known;
 
   const db = getDb();
   const all = await db.select().from(chapters).where(eq(chapters.bookId, book.id)).orderBy(asc(chapters.index));
@@ -142,10 +151,16 @@ async function ensureBookTheme(book: typeof books.$inferSelect, style: BookStyle
   if (cached) return cached;
   const theme = await composeTheme(style.music_brief);
   await putObject(key, theme, "audio/mpeg");
-  // ElevenLabs bills music and sound effects in plan credits; the ledger keeps the seconds.
+  const { ELEVENLABS_USD_PER_1K_CREDITS } = env();
   await getDb()
     .insert(costLedger)
-    .values({ bookId: book.id, provider: "elevenlabs-music", unit: "seconds", amount: THEME_MS / 1000, estimatedUsd: "0" });
+    .values({
+      bookId: book.id,
+      provider: "elevenlabs-music",
+      unit: "seconds",
+      amount: THEME_SECONDS,
+      estimatedUsd: estimateBookSetup("", ELEVENLABS_USD_PER_1K_CREDITS, { style: true, theme: false }).usd.toFixed(4),
+    });
   return theme;
 }
 
@@ -167,7 +182,7 @@ export async function generateChapter(chapterId: string): Promise<void> {
   const [profile] = book.voiceProfileId
     ? await db.select().from(voiceProfiles).where(eq(voiceProfiles.id, book.voiceProfileId))
     : [await defaultVoiceProfile()];
-  const { LLM_MODEL, ELEVENLABS_MODEL, TTS_USD_PER_1K_CHARS } = env();
+  const { LLM_MODEL, ELEVENLABS_MODEL, ELEVENLABS_USD_PER_1K_CREDITS } = env();
 
   try {
     await setChapter(chapterId, { status: "scripting", error: null });
@@ -221,9 +236,14 @@ export async function generateChapter(chapterId: string): Promise<void> {
     await setChapter(chapterId, { status: "synthesizing" });
     // Sound-effect cues split the dialogue, so each run of host lines is voiced on its own.
     const runs: ({ kind: "voice"; lines: VoicedLine[] } | { kind: "sfx"; description: string })[] = [];
+    // Read again: the style may have been analysed after `book` was loaded.
+    const style = parseStyle((await db.select({ style: books.style }).from(books).where(eq(books.id, book.id)))[0]?.style);
+    // The prompt asks for the book's cap; this keeps a model that overshoots from costing more.
+    let sfxLeft = style?.max_sound_effects ?? MAX_SFX_PER_EPISODE;
     for (const l of lines) {
       if (l.speaker === "sfx") {
-        runs.push({ kind: "sfx", description: l.text.trim() });
+        if (sfxLeft > 0 && l.text.trim()) runs.push({ kind: "sfx", description: l.text.trim() });
+        sfxLeft--;
         continue;
       }
       const voiced = { text: l.text, voiceId: l.speaker === "host_a" ? profile.hostAVoice : profile.hostBVoice };
@@ -268,7 +288,7 @@ export async function generateChapter(chapterId: string): Promise<void> {
         provider: "elevenlabs-sfx",
         unit: "seconds",
         amount: sfxSeconds,
-        estimatedUsd: "0",
+        estimatedUsd: creditsUsd(sfxSeconds * CREDITS.perSfxSecond, ELEVENLABS_USD_PER_1K_CREDITS).toFixed(4),
       });
     }
     if (paidChars > 0) {
@@ -278,15 +298,14 @@ export async function generateChapter(chapterId: string): Promise<void> {
         provider: "elevenlabs",
         unit: "chars",
         amount: paidChars,
-        estimatedUsd: ((paidChars / 1000) * TTS_USD_PER_1K_CHARS).toFixed(4),
+        estimatedUsd: creditsUsd(paidChars * CREDITS.perChar, ELEVENLABS_USD_PER_1K_CREDITS).toFixed(4),
       });
     }
 
     await setChapter(chapterId, { status: "assembling" });
     const coverType = book.coverKey?.endsWith(".png") ? "image/png" : "image/jpeg";
     const coverData = book.coverKey ? await getBytes(book.coverKey) : null;
-    const style = BookStyle.safeParse((await db.select({ style: books.style }).from(books).where(eq(books.id, book.id)))[0]?.style);
-    const theme = style.success ? await ensureBookTheme(book, style.data) : null;
+    const theme = style ? await ensureBookTheme(book, style) : null;
     const episode = await assembleEpisode(
       segments,
       { title: chapter.title, album: book.title, artist: book.author, track: chapter.index },

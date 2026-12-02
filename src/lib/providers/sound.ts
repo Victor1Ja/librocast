@@ -1,10 +1,6 @@
 import { createHash } from "node:crypto";
 import { env } from "@/lib/env";
-
-/** Sound effects stay short so they punctuate the conversation instead of interrupting it. */
-export const SFX_SECONDS = 3;
-/** One instrumental theme per book, long enough to loop under an episode without obvious seams. */
-export const THEME_MS = 90_000;
+import { SFX_SECONDS, THEME_SECONDS } from "@/lib/pipeline/estimate";
 
 function apiKey(): string {
   const { ELEVENLABS_API_KEY } = env();
@@ -42,7 +38,7 @@ export function composeTheme(brief: string): Promise<Uint8Array> {
     {
       // Vocals or lyrics would fight the hosts' voices.
       prompt: `${brief}. Instrumental only, no vocals, no lyrics. Podcast theme that can sit quietly under speech.`,
-      music_length_ms: THEME_MS,
+      music_length_ms: THEME_SECONDS * 1000,
     },
     "music",
   );

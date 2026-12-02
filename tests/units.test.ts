@@ -3,7 +3,7 @@ import { hashPassword, hashSecret, verifyPassword } from "@/lib/auth/crypto";
 import { parseBasicAuth } from "@/lib/auth/feed";
 import { decodeSession, encodeSession } from "@/lib/auth/session";
 import { renderFeed } from "@/lib/feed/rss";
-import { estimateChapter, targetDialogueChars } from "@/lib/pipeline/estimate";
+import { estimateBookSetup, estimateChapter, targetDialogueChars } from "@/lib/pipeline/estimate";
 import { slugify } from "@/lib/pipeline/jobs";
 import { splitSections } from "@/lib/providers/llm";
 import { blockKey, MAX_BLOCK_CHARS, toBlocks } from "@/lib/providers/tts";
@@ -83,9 +83,21 @@ describe("generation helpers", () => {
   it("estimates within sensible bounds", () => {
     expect(targetDialogueChars(1000)).toBe(3000);
     expect(targetDialogueChars(1_000_000)).toBe(14_000);
-    const e = estimateChapter(30_000, "claude-sonnet-5-5", 0.15);
+    const e = estimateChapter(30_000, "claude-sonnet-5-5", 0.2);
     expect(e.usd).toBeGreaterThan(0.5);
     expect(e.usd).toBeLessThan(5);
+    // 4 effects x 3 s x 40 credits at $0.20 per 1,000 credits.
+    expect(e.sfxUsd).toBeCloseTo(0.096, 3);
+    expect(estimateChapter(30_000, "claude-sonnet-5-5", 0.2, 0).sfxUsd).toBe(0);
+    expect(e.usd).toBeCloseTo(e.llmUsd + e.voiceUsd + e.sfxUsd, 6);
+  });
+
+  it("charges the theme and style analysis once per book", () => {
+    const first = estimateBookSetup("claude-sonnet-5-5", 0.2, { style: false, theme: false });
+    // 90 s of music at about 900 credits per minute.
+    expect(first.themeUsd).toBeCloseTo(0.27, 2);
+    expect(first.styleUsd).toBeGreaterThan(0);
+    expect(estimateBookSetup("claude-sonnet-5-5", 0.2, { style: true, theme: true }).usd).toBe(0);
   });
 
   it("slugifies accents and symbols", () => {

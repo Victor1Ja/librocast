@@ -40,7 +40,6 @@ Return:
 - `pronunciation_notes`: names, foreign words or terms the hosts will say often, with how to
   say them in {{language}} when it is not obvious (for example "Medici: MÉ-di-chi"). Can be
   empty.
-
 - `music_brief`: a one- or two-sentence brief for an instrumental theme that opens and closes
   every episode and sits quietly under the conversation: genre, instruments, tempo, mood, and
   a nod to the book's era or setting when it helps (for example "Sparse Renaissance lute and
@@ -49,7 +48,8 @@ Return:
 - `sound_design`: how much sound design suits this book and what kind. Narrative books
   (novels, history told as story, memoir) can take a few short effects that place the
   listener in a scene (a door, rain, a crowd, a sword drawn); essays and treatises take very
-  few or none. Say how many per episode at most (zero to four) and give two or three
-  examples that fit.
+  few or none. Give two or three examples that fit.
+- `max_sound_effects`: the most sound effects one episode may use, from 0 to 4, consistent
+  with `sound_design`.
 
 Write every field in English, except quoted words from the book and pronunciation notes.

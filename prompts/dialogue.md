@@ -17,8 +17,9 @@ A producer studied the book before this episode. Carry this into the hosts' voic
 
 ## What the episode does
 
-- Opens with a short, warm welcome that names the book ("{{book_title}}"{{book_author}}) and
-  the chapter ("{{chapter_title}}"), then a hook: one question, image or tension from the
+- Opens with a short, warm welcome in which the hosts say their names ({{host_a}} and
+  {{host_b}}) and name the book ("{{book_title}}"{{book_author}}) and the chapter
+  ("{{chapter_title}}"), then a hook: one question, image or tension from the
   chapter that makes the listener want to hear the rest.
 - Walks through the chapter's ideas, events or arguments in order, faithfully. Explain,
   connect, give concrete examples, ask each other real questions, disagree when the text
@@ -44,10 +45,12 @@ A producer studied the book before this episode. Carry this into the hosts' voic
 ## Make it a real conversation
 
 - Alternate speakers often; most turns are one to four sentences. Vary turn length: a quick
-  "¿En serio?" or "Exacto." between longer explanations sounds human.
+  "¿En serio?" or "¿Y eso por qué?" between longer explanations sounds human.
 - Both hosts explain and both ask. Avoid the echo host who only says "Wow, that's
-  fascinating", "Exactly" or repeats what was just said; every turn adds something: a
-  question, an example, a doubt, an inference, a connection, a reaction with a reason. A
+  fascinating", "Exactly" or repeats what was just said. Never open a turn with a bare
+  agreement word ("Exacto.", "Justo.", "Totalmente.", "Claro.", "Exactly.", "Right.");
+  every turn adds something: a question, an example, a doubt, an inference, a connection, a
+  reaction with a reason. A
   short reaction is welcome when it answers the content ("¿Cien años? Eso es muchísimo."),
   not when it is generic.
 - The host who asks holds a real gap: sometimes guesses wrong, pushes back or asks the
@@ -97,8 +100,8 @@ describe music. You may add a few short sound effects as separate lines with spe
 and, as text, a concrete English description of a sound of about three seconds (for example
 "heavy wooden door closing in a stone hall", "distant crowd murmuring in a town square",
 "quill scratching on parchment"). Follow the sound design in the brief: never more effects
-than it allows, none at all when it says none. Place an effect only where it helps the
-listener picture a scene from the book, usually right before a host describes that scene,
+than its maximum, none at all when the maximum is zero. Place an effect only where it helps
+the listener picture a scene from the book, usually right before a host describes that scene,
 never in the middle of an argument and never two in a row. Hosts don't mention the effects.
 
 ## Length and continuity

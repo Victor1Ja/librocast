@@ -32,6 +32,8 @@ export interface AssembledEpisode {
 // Theme alone before the hosts start and after they finish, like a show's intro and outro.
 const INTRO_S = 6;
 const OUTRO_S = 8;
+// Single-pass loudnorm can overshoot its true-peak target (measured −0.8 dBFS); MP3 encoding adds more.
+const LIMITER = "alimiter=limit=0.79:level=false";
 
 /**
  * Joins dialogue and sound-effect segments into one loudness-normalized stereo MP3 with ID3
@@ -76,10 +78,10 @@ export async function assembleEpisode(
           `afade=t=in:d=1.5,afade=t=out:st=${(total - 4).toFixed(2)}:d=4[bed]`,
         // Measured with test audio: about 18 dB under the voice, 12 dB below the intro level.
         "[bed][key]sidechaincompress=threshold=0.02:ratio=3:attack=20:release=1200[ducked]",
-        "[voice][ducked]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11[mix]",
+        "[voice][ducked]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11," + LIMITER + "[mix]",
       ].join(";");
     } else {
-      filter = "[0:a]loudnorm=I=-16:TP=-1.5:LRA=11[mix]";
+      filter = `[0:a]loudnorm=I=-16:TP=-1.5:LRA=11,${LIMITER}[mix]`;
     }
     const coverIndex = theme ? 2 : 1;
     if (cover) {

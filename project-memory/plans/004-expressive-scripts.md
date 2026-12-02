@@ -90,8 +90,6 @@ effects — "everything needed for a good podcast or audiobook".
 - Request stitching across 2,000-character blocks on v4 to smooth seams.
 - Tuning `stability` per book (for example lower for lively books).
 - A per-book switch to turn music or sound effects off (pure audiobook feel).
-- Dollar estimates for music and sound effects (billed in ElevenLabs credits; the ledger
-  records seconds).
 
 ## Progress (2026-12-02)
 
@@ -99,7 +97,15 @@ effects — "everything needed for a good podcast or audiobook".
   analysed (measured pace, cool and dry, "sparse Renaissance lute" theme, zero to two
   effects), 28 turns with tags on 7, one effect (quill on parchment), Spanish show notes,
   4 min 26 s stereo. v1 stays in the feed until the author picks v2 on the book page.
-- Pending: the author's listening verdict on v1 vs v2.
+- v2 put in the feed at the author's request.
+- Quality review of v2 (script read against the chapter; Scribe v2 transcript; ffmpeg
+  ebur128): faithful (no invented facts), hook + signposting + three-point recap, tags
+  performed as sounds and never read aloud, two voices clearly separated, −17.2 LUFS, no
+  silence over 1.2 s. Weak spots fixed in the prompt (version 3): bare "Exacto."/"Justo."
+  reactions and hosts not saying their names; true peak −0.8 dBFS fixed with a limiter.
+- Estimate now includes sound effects per episode and, once per book, the theme and the
+  style analysis, priced in ElevenLabs credits (`ELEVENLABS_USD_PER_1K_CREDITS`, default
+  0.20, replacing `TTS_USD_PER_1K_CHARS`); `style.max_sound_effects` caps effects per book.
 
 ## Verification
 

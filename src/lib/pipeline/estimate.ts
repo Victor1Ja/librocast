@@ -13,6 +13,23 @@ const PROMPT_TOKENS = 1500;
 // Adaptive thinking and JSON structure add output tokens beyond the spoken text.
 const OUTPUT_OVERHEAD = 1.6;
 
+/**
+ * ElevenLabs bills in credits (pricing FAQ, checked 2026-12-02): dialogue 1 credit per
+ * character, sound effects 40 per second, music about 900 per minute. A credit costs about
+ * $0.165–0.20 depending on the plan; ELEVENLABS_USD_PER_1K_CREDITS sets it.
+ */
+export const CREDITS = { perChar: 1, perSfxSecond: 40, perMusicMinute: 900 } as const;
+/** Upper bound the dialogue prompt allows; used until the book's own cap is known. */
+export const MAX_SFX_PER_EPISODE = 4;
+export const SFX_SECONDS = 3;
+export const THEME_SECONDS = 90;
+const STYLE_SAMPLE_CHARS = 5 * 6000;
+const STYLE_OUTPUT_TOKENS = 2000;
+
+export function creditsUsd(credits: number, usdPer1kCredits: number): number {
+  return (credits / 1000) * usdPer1kCredits;
+}
+
 /** Spoken dialogue length: about 60% of the chapter, between ~3 and ~15 minutes. */
 export function targetDialogueChars(chapterChars: number): number {
   return Math.round(Math.min(14_000, Math.max(3_000, chapterChars * 0.6)));
@@ -20,24 +37,38 @@ export function targetDialogueChars(chapterChars: number): number {
 
 export interface ChapterEstimate {
   dialogueChars: number;
-  llmInputTokens: number;
-  llmOutputTokens: number;
+  llmUsd: number;
+  voiceUsd: number;
+  sfxUsd: number;
   usd: number;
 }
 
 export function estimateChapter(
   chapterChars: number,
   model: string,
-  ttsUsdPer1kChars: number,
+  usdPer1kCredits: number,
+  maxSoundEffects = MAX_SFX_PER_EPISODE,
 ): ChapterEstimate {
-  const price = LLM_PRICES[model] ?? LLM_PRICES["claude-sonnet-5-5"];
   const dialogueChars = targetDialogueChars(chapterChars);
   const llmInputTokens = Math.round(chapterChars / CHARS_PER_TOKEN) + PROMPT_TOKENS;
   const llmOutputTokens = Math.round((dialogueChars / CHARS_PER_TOKEN) * OUTPUT_OVERHEAD);
-  const usd =
-    (llmInputTokens * price.input + llmOutputTokens * price.output) / 1_000_000 +
-    (dialogueChars / 1000) * ttsUsdPer1kChars;
-  return { dialogueChars, llmInputTokens, llmOutputTokens, usd };
+  const llm = llmUsd(model, llmInputTokens, llmOutputTokens);
+  const voiceUsd = creditsUsd(dialogueChars * CREDITS.perChar, usdPer1kCredits);
+  const sfxUsd = creditsUsd(maxSoundEffects * SFX_SECONDS * CREDITS.perSfxSecond, usdPer1kCredits);
+  return { dialogueChars, llmUsd: llm, voiceUsd, sfxUsd, usd: llm + voiceUsd + sfxUsd };
+}
+
+/** One-time cost of a book's first episode: the style analysis and the theme music. */
+export function estimateBookSetup(
+  model: string,
+  usdPer1kCredits: number,
+  done: { style: boolean; theme: boolean },
+): { styleUsd: number; themeUsd: number; usd: number } {
+  const styleUsd = done.style
+    ? 0
+    : llmUsd(model, Math.round(STYLE_SAMPLE_CHARS / CHARS_PER_TOKEN) + PROMPT_TOKENS, STYLE_OUTPUT_TOKENS);
+  const themeUsd = done.theme ? 0 : creditsUsd((THEME_SECONDS / 60) * CREDITS.perMusicMinute, usdPer1kCredits);
+  return { styleUsd, themeUsd, usd: styleUsd + themeUsd };
 }
 
 export function llmUsd(model: string, inputTokens: number, outputTokens: number): number {

@@ -32,7 +32,7 @@ variables. For local development copy `.env.example` to `.env`. See
 | `TTS_PROVIDER` | no | `elevenlabs` | Only `elevenlabs` is implemented |
 | `ELEVENLABS_API_KEY` | worker | — | User's own key; set on the `worker` service |
 | `ELEVENLABS_MODEL` | no | `eleven_v4` | Model for `text-to-dialogue` (ElevenLabs recommends v4 for dialogue; `eleven_v3` still works) |
-| `TTS_USD_PER_1K_CHARS` | no | `0.15` | Used only for the estimate shown before generating; depends on your ElevenLabs plan |
+| `ELEVENLABS_USD_PER_1K_CREDITS` | no | `0.20` | Price of 1,000 ElevenLabs credits on your plan (about $0.165–0.20). Turns voice (1 credit/character), sound effects (40/second) and music (about 900/minute) into the dollar estimate and the cost ledger |
 | `WORKER_CONCURRENCY` | no | `1` | Parallel pipeline jobs |
 | `MAX_UPLOAD_MB` | no | `100` | Upload size limit |
 | `RAILPACK_NODE_VERSION` | Railway | `22` | Node version Railpack builds with |

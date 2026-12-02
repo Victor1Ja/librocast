@@ -91,7 +91,10 @@ stateDiagram-v2
      from the bookmarks, or ~25,000-character parts at page boundaries without them.
    - Both: chapters under 1,500 characters are folded into a neighbour.
 3. **Estimate** (`estimate.ts`). Dialogue ≈ 60% of the chapter (3,000–14,000 characters) →
-   LLM tokens and TTS characters → USD per chapter. Nothing is spent until the user selects
+   LLM tokens, voice credits (1 per character) and up to the book's cap of 3-second sound
+   effects (40 credits per second) → USD per chapter. The book's first episode also carries
+   the style analysis and the 90-second theme (about 900 credits per minute). Credits are
+   converted with `ELEVENLABS_USD_PER_1K_CREDITS`. Nothing is spent until the user selects
    chapters and confirms. Actual spend is written to `cost_ledger`.
 4. **Script** (job `chapter.generate`). Once per book, Claude reads excerpts from up to five
    chapters and records how the book tells its story (`books.style`: genre, register,

@@ -31,13 +31,22 @@ export interface ChapterItem {
 const SELECTABLE = ["extracted", "failed"];
 const WORKING = ["queued", "scripting", "synthesizing", "assembling"];
 
-export function ChapterTable({ bookId, chapters }: { bookId: string; chapters: ChapterItem[] }) {
+export function ChapterTable({
+  bookId,
+  chapters,
+  setupUsd,
+}: {
+  bookId: string;
+  chapters: ChapterItem[];
+  /** Style analysis and theme music, paid once with the book's first episode. */
+  setupUsd: number;
+}) {
   const selectable = chapters.filter((c) => SELECTABLE.includes(c.status));
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const total = useMemo(
-    () => chapters.filter((c) => selected.has(c.id)).reduce((sum, c) => sum + c.usd, 0),
-    [chapters, selected],
-  );
+  const total = useMemo(() => {
+    const episodes = chapters.filter((c) => selected.has(c.id)).reduce((sum, c) => sum + c.usd, 0);
+    return selected.size > 0 ? episodes + setupUsd : 0;
+  }, [chapters, selected, setupUsd]);
   const toggle = (id: string) =>
     setSelected((prev) => {
       const next = new Set(prev);
@@ -158,13 +167,18 @@ export function ChapterTable({ bookId, chapters }: { bookId: string; chapters: C
         <div className="stack" style={{ gap: 2 }}>
           <span>
             {selected.size} selected · Estimated <span className="num">{usd(total)}</span>
+            {selected.size > 0 && setupUsd > 0 && (
+              <span className="muted small"> (includes {usd(setupUsd)} once for this book: theme music and style)</span>
+            )}
           </span>
           <details className="small">
             <summary>How is this estimated?</summary>
             <p className="muted" style={{ marginTop: 6 }}>
-              Claude reads the chapter and writes a dialogue of about 60% of its length (3–15 minutes); ElevenLabs
-              voices it. Not included: the book&apos;s theme music (composed once per book) and a few sound effects,
-              billed in ElevenLabs credits. Real costs appear on your Anthropic and ElevenLabs bills.
+              Each episode: Claude reads the chapter and writes a dialogue of about 60% of its length (3–15
+              minutes), ElevenLabs voices it (1 credit per character) and adds up to the book&apos;s maximum of short
+              sound effects (40 credits per second). Once per book: Claude studies the book&apos;s style and
+              ElevenLabs composes a 90-second theme (about 900 credits per minute). Credits are priced at your
+              plan&apos;s rate; real costs appear on your Anthropic and ElevenLabs bills.
             </p>
           </details>
         </div>

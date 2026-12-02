@@ -6,7 +6,7 @@ import { z } from "zod";
 import { env } from "@/lib/env";
 
 /** Bump when prompts/dialogue.md or prompts/style.md change meaningfully; stored with every script (ADR 0005). */
-export const PROMPT_VERSION = "2";
+export const PROMPT_VERSION = "3";
 
 /** Chapters longer than this are scripted in sections with a running summary. */
 const SECTION_CHARS = 120_000;
@@ -40,8 +40,15 @@ export const BookStyle = z.object({
   pronunciation_notes: z.array(z.string()),
   music_brief: z.string(),
   sound_design: z.string(),
+  max_sound_effects: z.number().int().min(0).max(4),
 });
 export type BookStyle = z.infer<typeof BookStyle>;
+
+/** Styles analysed before `max_sound_effects` existed keep working with the old cap of two. */
+export function parseStyle(value: unknown): BookStyle | null {
+  const parsed = BookStyle.extend({ max_sound_effects: z.number().int().min(0).max(4).default(2) }).safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
 
 export interface DialogueRequest {
   bookTitle: string;
@@ -86,7 +93,7 @@ function styleBrief(style: BookStyle): string {
     `Audio tags that fit: ${style.tag_palette.join(" ")}`,
     `Audio tags to avoid: ${style.tags_to_avoid.join(" ") || "none"}`,
     `Pronunciation: ${style.pronunciation_notes.join("; ") || "nothing special"}`,
-    `Sound design: ${style.sound_design}`,
+    `Sound design: ${style.sound_design} At most ${style.max_sound_effects} sound effects in this episode.`,
   ].join("\n");
 }
 

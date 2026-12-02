@@ -4,7 +4,10 @@ import { requireUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { books, chapters, episodes } from "@/lib/db/schema";
 import { env } from "@/lib/env";
-import { estimateChapter } from "@/lib/pipeline/estimate";
+import { estimateBookSetup, estimateChapter } from "@/lib/pipeline/estimate";
+import { parseStyle } from "@/lib/providers/llm";
+import { keys } from "@/lib/storage/keys";
+import { exists } from "@/lib/storage/s3";
 import { Cover, StatusBadge } from "../../ui";
 import { AutoRefresh, type ChapterItem, ChapterTable, DeleteBook, FeedBox } from "./client";
 
@@ -28,7 +31,12 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
     .where(eq(chapters.bookId, book.id))
     .orderBy(asc(chapters.index), asc(episodes.version));
 
-  const { LLM_MODEL, TTS_USD_PER_1K_CHARS, LIBROCAST_BASE_URL } = env();
+  const { LLM_MODEL, ELEVENLABS_USD_PER_1K_CREDITS, LIBROCAST_BASE_URL } = env();
+  const style = parseStyle(book.style);
+  const setup = estimateBookSetup(LLM_MODEL, ELEVENLABS_USD_PER_1K_CREDITS, {
+    style: style !== null,
+    theme: await exists(keys.theme(book.id)),
+  });
   const byChapter = new Map<string, ChapterItem>();
   for (const { chapter, episode } of rows) {
     const item = byChapter.get(chapter.id) ?? {
@@ -36,7 +44,7 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
       index: chapter.index,
       title: chapter.title,
       words: Math.round(chapter.charCount / 6),
-      usd: estimateChapter(chapter.charCount, LLM_MODEL, TTS_USD_PER_1K_CHARS).usd,
+      usd: estimateChapter(chapter.charCount, LLM_MODEL, ELEVENLABS_USD_PER_1K_CREDITS, style?.max_sound_effects).usd,
       status: chapter.status,
       error: chapter.error,
       feedEpisodeId: chapter.feedEpisodeId,
@@ -75,7 +83,7 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
 
       {items.length > 0 && (
         <div className="layout-2">
-          <ChapterTable bookId={book.id} chapters={items} />
+          <ChapterTable bookId={book.id} chapters={items} setupUsd={setup.usd} />
           <FeedBox feedUrl={`${LIBROCAST_BASE_URL}/feeds/${book.slug}.xml`} />
         </div>
       )}
