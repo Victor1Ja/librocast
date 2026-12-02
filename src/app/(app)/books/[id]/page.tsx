@@ -1,0 +1,86 @@
+import { and, asc, eq } from "drizzle-orm";
+import { notFound } from "next/navigation";
+import { requireUser } from "@/lib/auth/session";
+import { getDb } from "@/lib/db/client";
+import { books, chapters, episodes } from "@/lib/db/schema";
+import { env } from "@/lib/env";
+import { estimateChapter } from "@/lib/pipeline/estimate";
+import { Cover, StatusBadge } from "../../ui";
+import { AutoRefresh, type ChapterItem, ChapterTable, DeleteBook, FeedBox } from "./client";
+
+const WORKING = ["queued", "scripting", "synthesizing", "assembling"];
+
+export default async function BookPage({ params }: PageProps<"/books/[id]">) {
+  const user = await requireUser();
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/.test(id)) notFound();
+  const db = getDb();
+  const [book] = await db
+    .select()
+    .from(books)
+    .where(and(eq(books.id, id), eq(books.userId, user.id)));
+  if (!book) notFound();
+
+  const rows = await db
+    .select({ chapter: chapters, episode: episodes })
+    .from(chapters)
+    .leftJoin(episodes, eq(episodes.chapterId, chapters.id))
+    .where(eq(chapters.bookId, book.id))
+    .orderBy(asc(chapters.index), asc(episodes.version));
+
+  const { LLM_MODEL, TTS_USD_PER_1K_CHARS, LIBROCAST_BASE_URL } = env();
+  const byChapter = new Map<string, ChapterItem>();
+  for (const { chapter, episode } of rows) {
+    const item = byChapter.get(chapter.id) ?? {
+      id: chapter.id,
+      index: chapter.index,
+      title: chapter.title,
+      words: Math.round(chapter.charCount / 6),
+      usd: estimateChapter(chapter.charCount, LLM_MODEL, TTS_USD_PER_1K_CHARS).usd,
+      status: chapter.status,
+      error: chapter.error,
+      feedEpisodeId: chapter.feedEpisodeId,
+      episodes: [],
+    };
+    if (episode) item.episodes.push({ id: episode.id, version: episode.version, durationS: episode.durationS });
+    byChapter.set(chapter.id, item);
+  }
+  const items = [...byChapter.values()];
+  const published = items.filter((i) => i.feedEpisodeId).length;
+  const working = book.status === "uploaded" || items.some((i) => WORKING.includes(i.status));
+
+  return (
+    <>
+      <AutoRefresh active={working} />
+      <div className="book-head">
+        <Cover bookId={book.id} coverKey={book.coverKey} title={book.title} />
+        <div className="stack">
+          <h1>{book.title}</h1>
+          {book.author && <p className="muted">{book.author}</p>}
+          <div className="row small muted">
+            <StatusBadge status={book.status} />
+            {items.length > 0 && <span>{items.length} chapters</span>}
+            {book.format && <span>{book.format.toUpperCase()}</span>}
+            <span>
+              Feed: {published} {published === 1 ? "episode" : "episodes"}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {book.status === "uploaded" && (
+        <p className="alert alert-ok">Reading the file and finding chapters. This page refreshes on its own.</p>
+      )}
+      {book.status === "rejected" && <p className="alert alert-bad">{book.statusDetail}</p>}
+
+      {items.length > 0 && (
+        <div className="layout-2">
+          <ChapterTable bookId={book.id} chapters={items} />
+          <FeedBox feedUrl={`${LIBROCAST_BASE_URL}/feeds/${book.slug}.xml`} />
+        </div>
+      )}
+
+      <DeleteBook bookId={book.id} />
+    </>
+  );
+}

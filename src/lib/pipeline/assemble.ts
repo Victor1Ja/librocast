@@ -1,0 +1,113 @@
+import { spawn } from "node:child_process";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+function run(cmd: string, args: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { stdio: ["ignore", "pipe", "pipe"] });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (d) => (out += d));
+    child.stderr.on("data", (d) => (err += d));
+    child.on("error", reject);
+    child.on("close", (code) =>
+      code === 0 ? resolve(out) : reject(new Error(`${cmd} exited ${code}: ${err.slice(-800)}`)),
+    );
+  });
+}
+
+export interface EpisodeTags {
+  title: string;
+  album: string;
+  artist: string | null;
+  track: number;
+}
+
+export interface AssembledEpisode {
+  data: Uint8Array;
+  durationS: number;
+}
+
+// Theme alone before the hosts start and after they finish, like a show's intro and outro.
+const INTRO_S = 6;
+const OUTRO_S = 8;
+
+/**
+ * Joins dialogue and sound-effect segments into one loudness-normalized stereo MP3 with ID3
+ * tags and cover art. With a theme, it plays over the intro and outro and is ducked under
+ * the voices (sidechain compression keyed on the speech).
+ */
+export async function assembleEpisode(
+  segments: Uint8Array[],
+  tags: EpisodeTags,
+  cover: { data: Uint8Array; contentType: string } | null,
+  theme: Uint8Array | null = null,
+): Promise<AssembledEpisode> {
+  const dir = await mkdtemp(path.join(tmpdir(), "librocast-"));
+  try {
+    const list: string[] = [];
+    for (const [i, segment] of segments.entries()) {
+      const file = path.join(dir, `${String(i).padStart(4, "0")}.mp3`);
+      await writeFile(file, segment);
+      list.push(`file '${file}'`);
+    }
+    const listFile = path.join(dir, "list.txt");
+    await writeFile(listFile, list.join("\n"));
+    // Lossless intermediate so the speech is only encoded once, at the end.
+    const speech = path.join(dir, "speech.wav");
+    await run("ffmpeg", [
+      "-hide_banner", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", listFile,
+      "-ar", "44100", "-ac", "2", "-c:a", "pcm_s16le", speech,
+    ]);
+    const speechS = await durationOf(speech);
+
+    const out = path.join(dir, "episode.mp3");
+    const args = ["-hide_banner", "-loglevel", "error", "-i", speech];
+    let filter: string;
+    if (theme) {
+      const themeFile = path.join(dir, "theme.mp3");
+      await writeFile(themeFile, theme);
+      const total = INTRO_S + speechS + OUTRO_S;
+      args.push("-stream_loop", "-1", "-i", themeFile);
+      filter = [
+        `[0:a]adelay=${INTRO_S * 1000}:all=1,apad=pad_dur=${OUTRO_S},asplit=2[voice][key]`,
+        `[1:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:${total.toFixed(2)},volume=0.5,` +
+          `afade=t=in:d=1.5,afade=t=out:st=${(total - 4).toFixed(2)}:d=4[bed]`,
+        // Measured with test audio: about 18 dB under the voice, 12 dB below the intro level.
+        "[bed][key]sidechaincompress=threshold=0.02:ratio=3:attack=20:release=1200[ducked]",
+        "[voice][ducked]amix=inputs=2:duration=first:normalize=0,loudnorm=I=-16:TP=-1.5:LRA=11[mix]",
+      ].join(";");
+    } else {
+      filter = "[0:a]loudnorm=I=-16:TP=-1.5:LRA=11[mix]";
+    }
+    const coverIndex = theme ? 2 : 1;
+    if (cover) {
+      const coverFile = path.join(dir, cover.contentType === "image/png" ? "cover.png" : "cover.jpg");
+      await writeFile(coverFile, cover.data);
+      args.push("-i", coverFile);
+    }
+    args.push("-filter_complex", filter, "-map", "[mix]");
+    if (cover) args.push("-map", `${coverIndex}:v`, "-c:v", "copy", "-disposition:v", "attached_pic");
+    args.push(
+      "-ac", "2", "-ar", "44100", "-c:a", "libmp3lame", "-b:a", "128k",
+      "-id3v2_version", "3",
+      "-metadata", `title=${tags.title}`,
+      "-metadata", `album=${tags.album}`,
+      "-metadata", `artist=${tags.artist ?? "librocast"}`,
+      "-metadata", `track=${tags.track}`,
+      "-metadata", "comment=AI-generated audio (librocast)",
+      out,
+    );
+    await run("ffmpeg", args);
+
+    return { data: new Uint8Array(await readFile(out)), durationS: Math.round(await durationOf(out)) };
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+async function durationOf(file: string): Promise<number> {
+  const probe = await run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]);
+  return Number(probe.trim());
+}

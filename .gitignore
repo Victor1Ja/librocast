@@ -1,0 +1,29 @@
+# Dependencies and build
+node_modules/
+dist/
+build/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# IDE and OS
+.DS_Store
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Logs and coverage
+*.log
+coverage/
+.nyc_output/
+
+# Local DB
+*.db
+*.db-journal
+tmp-audio/

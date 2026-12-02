@@ -1,0 +1,288 @@
+---
+title: Architecture — librocast
+last_reviewed: 2026-12-02
+description: Components, processing pipeline, data model, feed delivery, UI and deployment of librocast v1 (Next.js, Postgres, S3, Railway).
+topics: [docs, architecture, pipeline, rss, deployment]
+---
+
+# Architecture
+
+librocast turns DRM-free ebooks you own into a private podcast: an LLM writes a two-host
+dialogue per chapter, a TTS engine voices it, and the episodes are published as a
+password-protected RSS feed that any podcast app can subscribe to. It is **self-hosted
+only** — every install belongs to one person or household, with their own API keys. See
+[business rules](../project-memory/business-rules/overview.md) for the legal guardrails and
+[ADR 0004](../project-memory/decisions/0004-nextjs-postgres-s3.md) for the stack.
+
+## Goals and non-goals
+
+| Goals (v1) | Non-goals |
+|---|---|
+| Upload an EPUB or PDF, get one dialogue episode per chapter | Native mobile/desktop apps (podcast apps do the listening) |
+| Private feed, HTTP Basic auth over HTTPS | Any public/hosted instance, multi-tenant SaaS |
+| Deploys to the user's own Railway project (`.railway/railway.ts`) | Sharing, public feeds, discovery, social features |
+| Pluggable LLM and TTS (cloud or local) | DRM removal of any kind |
+| Cost estimate before spending credits; resumable jobs | Summary or narration styles (v1 is dialogue only) |
+
+## Components
+
+```mermaid
+flowchart LR
+  subgraph Deploy["Your Railway project"]
+    Web["web (Next.js)<br/>UI · API · feed · audio"]
+    Worker["worker (Node)<br/>pipeline jobs"]
+    PG[("Postgres<br/>data + job queue")]
+    S3[("S3 bucket<br/>books · scripts · audio")]
+  end
+  Browser["Browser<br/>(upload, status)"] -->|HTTPS + session| Web
+  Podcasts["Podcast app<br/>(Apple Podcasts, AntennaPod…)"] -->|HTTPS + Basic auth| Web
+  Podcasts -.->|presigned audio URL| S3
+  Web --> PG
+  Web --> S3
+  Worker --> PG
+  Worker --> S3
+  Worker -->|script| LLM["LLM<br/>Claude · OpenAI-compatible · Ollama"]
+  Worker -->|dialogue audio| TTS["TTS<br/>ElevenLabs · Kokoro (local)"]
+```
+
+| Component | Responsibility |
+|---|---|
+| **web** | Next.js (App Router, TypeScript): server-rendered UI, route handlers for the API, the RSS feeds and the audio endpoint, auth. Never calls LLM/TTS itself. |
+| **worker** | Node process from the same codebase and image, started with a different command. On start it applies Drizzle migrations, then consumes jobs with `pg-boss` (a Postgres-backed queue) and runs the pipeline. Concurrency 1 by default. |
+| **Postgres** | All metadata (Drizzle ORM + migrations), the job queue (pg-boss schema) and the cost ledger. |
+| **S3 bucket** | Private, S3-compatible object storage: a Railway Bucket. Never public; audio is served through short-lived presigned URLs. |
+| **Providers** | Adapters behind `LLMProvider` and `TTSProvider`. Users bring their own keys or run local models. |
+
+There is no Tailscale and no tunnel: the only protection is HTTPS plus Basic auth
+([ADR 0003](../project-memory/decisions/0003-private-rss-basic-auth.md)), so the deployment
+must have a public HTTPS address, which Railway provides.
+
+## Processing pipeline
+
+Each chapter is processed independently, so one failure never blocks the rest. Every stage is
+**idempotent and resumable**: outputs are written to S3 under deterministic keys and checked
+before re-running.
+
+```mermaid
+stateDiagram-v2
+  [*] --> uploaded
+  uploaded --> rejected: DRM / invalid file
+  uploaded --> extracted
+  extracted --> awaiting_approval: cost estimate shown
+  awaiting_approval --> scripting: user confirms
+  scripting --> synthesizing
+  synthesizing --> assembling
+  assembling --> published
+  scripting --> failed
+  synthesizing --> failed
+  failed --> scripting: retry
+```
+
+1. **Validate.** The format comes from the magic bytes (EPUB or PDF,
+   [ADR 0008](../project-memory/decisions/0008-epub-and-pdf-input.md)). EPUBs with DRM are
+   rejected: Adobe ADEPT (`META-INF/rights.xml`), Apple FairPlay (`META-INF/sinf.xml`), Readium
+   LCP (`META-INF/license.lcpl`), or any `encryption.xml` entry that is not IDPF/Adobe *font
+   obfuscation* (not DRM, allowed). PDFs with an encryption dictionary (even owner-password
+   only) and PDFs without a text layer are rejected. No decryption code exists anywhere.
+2. **Extract** (job `book.ingest`, `src/lib/pipeline/epub.ts` and `pdf.ts`).
+   - EPUB: unzip with limits, parse the OPF spine and nav/NCX TOC; spine items without a TOC
+     entry continue the previous chapter; XHTML to plain text; cover and metadata.
+   - PDF: text per page with pdf.js (`unpdf`); running heads and page numbers removed; chapters
+     from the bookmarks, or ~25,000-character parts at page boundaries without them.
+   - Both: chapters under 1,500 characters are folded into a neighbour.
+3. **Estimate** (`estimate.ts`). Dialogue ≈ 60% of the chapter (3,000–14,000 characters) →
+   LLM tokens and TTS characters → USD per chapter. Nothing is spent until the user selects
+   chapters and confirms. Actual spend is written to `cost_ledger`.
+4. **Script** (job `chapter.generate`). Once per book, Claude reads excerpts from up to five
+   chapters and records how the book tells its story (`books.style`: genre, register,
+   narrative voice, emotional range, pace, delivery direction, emphasis moments, a palette of
+   ElevenLabs audio tags) with `prompts/style.md`. Then it writes the dialogue as
+   structured output (zod schema) with `prompts/dialogue.md`, which turns that style plus
+   oratory techniques (pauses, emphasis, signposting, vocal variety) into tags and
+   punctuation v3 performs ([plan 004](../project-memory/plans/004-expressive-scripts.md)). Chapters over 120,000 characters are
+   scripted in sections with a running summary. Requests opt into server-side refusal
+   fallbacks.
+5. **Synthesize.** Sound-effect lines (`speaker: "sfx"`) become 3-second ElevenLabs sound
+   effects cached by description. The host lines between them are cut into blocks of at most 2,000 characters (ElevenLabs'
+   limit for `POST /v1/text-to-dialogue`), each sent with the two host voices. Block audio is
+   stored in S3 under `sha256(provider, model, language, lines)`, so retries never pay twice.
+6. **Assemble.** `ffmpeg` concatenates speech and effects, adds the book's theme (composed
+   once with ElevenLabs Music from `style.music_brief`) as a 6 s intro, a ducked bed under
+   the voices and an 8 s outro, loudness-normalizes to −16 LUFS, encodes MP3 stereo 128 kbps,
+   writes ID3 tags and cover art.
+7. **Publish.** The episode is stored with its show notes. A chapter's first episode goes in
+   the feed; later versions wait until the user picks "Put in feed" on the book page
+   (`chapters.feed_episode_id`).
+
+### Dialogue script
+
+```json
+{
+  "chapter_id": "…",
+  "language": "es",
+  "hosts": { "host_a": "Ana", "host_b": "Leo" },
+  "prompt_version": "2",
+  "style": { "genre": "…", "pace": "measured", "tag_palette": ["[thoughtful]", "…"] },
+  "lines": [
+    { "speaker": "host_a", "text": "…" },
+    { "speaker": "host_b", "text": "…" }
+  ]
+}
+```
+
+Two hosts discuss the chapter in ~10–15 minutes. The prompt (`prompts/dialogue.md`) is
+versioned and its version is stored with each script, so episodes can be regenerated
+deliberately ([ADR 0005](../project-memory/decisions/0005-dialogue-only.md)). "New version" on a
+published chapter bumps `chapters.version` and produces a fresh script and episode; earlier
+versions are kept; the feed carries the one the user chose, titled "Chapter (v2)" and so on.
+
+### Storage layout (S3 keys)
+
+```
+books/{bookId}/source              # original upload, EPUB or PDF
+books/{bookId}/cover.{jpg|png}
+books/{bookId}/chapters/{n}/text.txt
+books/{bookId}/chapters/{n}/script.v{prompt}.json      # episode version 1
+books/{bookId}/chapters/{n}/script.v{prompt}.e{v}.json # episode version v > 1
+segments/{sha256}.mp3                                  # dialogue blocks and sound effects
+books/{bookId}/music/theme.mp3                         # the book's theme
+books/{bookId}/episodes/{n}.mp3                        # version 1
+books/{bookId}/episodes/{n}.v{v}.mp3                   # version v > 1
+```
+
+## Feed delivery
+
+- **One feed per book.** The book is the show; each chapter is an episode.
+- `GET /feeds/{bookSlug}.xml` — RSS 2.0 with the `itunes` namespace: `itunes:type=serial`,
+  `itunes:episode`, stable `guid`, `itunes:block=Yes`, cover, enclosure `length`. Episode
+  descriptions state the audio is AI-generated.
+- `GET /covers/{bookId}.{jpg|png}` — artwork, same auth (or the web session).
+- `GET /audio/{episodeId}.mp3?k=…` — checks the `k` token (or Basic auth, or the web session
+  for the in-page player), then answers `302` to a presigned S3 URL. Apple Podcasts does not
+  send Basic auth for enclosures, so the feed signs each audio URL with an HMAC
+  (`AUTH_SECRET`) bound to the device credential and the episode; revoking the device
+  invalidates it. The redirect goes to a presigned S3 URL
+  valid for a short time. S3 handles `Range` requests (seeking, resumable downloads) and the
+  web process never streams audio.
+- **Auth:** both endpoints require HTTP Basic auth over HTTPS. Feed credentials are separate
+  from the web login: random passwords, one per device, stored hashed, revocable in the UI.
+  Failed attempts are rate-limited per IP with lockout (counters in Postgres).
+
+## Data model (v1, Postgres)
+
+| Table | Key fields |
+|---|---|
+| `users` | id, username, password_hash (scrypt) — web login; v1 expects one user, created from `ADMIN_*` on first login |
+| `feed_credentials` | id, user_id, label ("iPhone"), username, secret_hash (SHA-256 of 32 random bytes), created_at, revoked_at, last_used_at |
+| `books` | id, user_id, slug, title, author, language, format (epub/pdf), cover_key, source_sha256, status, status_detail, voice_profile_id, style (jsonb) |
+| `chapters` | id, book_id, index, title, text_key, char_count, status, error, version, feed_episode_id |
+| `episodes` | id, chapter_id, version (unique per chapter), script_key, audio_key, duration_s, bytes, prompt_version, description (show notes), published_at |
+| `voice_profiles` | id, name, tts_provider, host_a_name, host_a_voice, host_b_name, host_b_voice, settings |
+| `cost_ledger` | id, book_id, chapter_id, provider, unit (chars/tokens), amount, estimated_usd, created_at |
+| `auth_failures` | ip, window_start, count — rate limiting |
+
+Jobs live in pg-boss's own schema.
+
+## Providers
+
+| Interface | Default | Alternatives |
+|---|---|---|
+| `writeDialogue` (`src/lib/providers/llm.ts`) | Anthropic Claude (`claude-sonnet-5-5`) | Planned, not built: OpenAI-compatible endpoints, Ollama |
+| `synthesizeBlock` (`src/lib/providers/tts.ts`) | ElevenLabs `text-to-dialogue` (`eleven_v4`) | Planned, not built: Kokoro (local) |
+
+Default voices are two premade ElevenLabs voices; Settings changes host names and voice IDs.
+
+## Deployment
+
+Railway is the only target ([ADR 0007](../project-memory/decisions/0007-railway-only-deployment.md)).
+`.railway/railway.ts` (Railway Infrastructure as Code) defines the whole project in the
+user's own Railway account:
+
+| Resource | Build / start | Notes |
+|---|---|---|
+| `web` | Railpack, `npm run build` / `npm start` | Healthcheck `/api/health`; Railway domain gives HTTPS (custom domain optional) |
+| `worker` | Railpack, `npm run typecheck` / `npm run worker` | `ffmpeg` installed via `RAILPACK_DEPLOY_APT_PACKAGES`; no public domain |
+| `postgres` | Railway Postgres | `DATABASE_URL` referenced by both services |
+| `media` | Railway Bucket (`ams`) | S3 credentials referenced as `S3_*` variables |
+
+Secrets (`AUTH_SECRET`, admin credentials, provider keys) are never in source: the IaC file
+marks them `preserve()` and the user sets them as Railway variables. Configuration reference:
+[ENV_VARS.md](./ENV_VARS.md). Each Railway project belongs to the user who deploys it — the
+project never operates an instance.
+
+```bash
+railway link                 # or: railway init --name librocast
+railway config plan          # review
+railway config apply         # create services, database and bucket
+railway domain --service web # generated HTTPS domain (not managed by IaC)
+railway variable set AUTH_SECRET=... ADMIN_USERNAME=... ADMIN_PASSWORD=... --service web
+railway up --service web && railway up --service worker
+```
+
+## Security
+
+- Secrets only via env (`.env` gitignored; `.env.example` documents them; Railway variables).
+- Upload limits (size, entry count, total uncompressed size) against zip bombs; reject zip
+  entries with absolute paths or `..`; XML parsed with entity expansion disabled.
+- Bucket private; presigned URLs short-lived and only issued after Basic auth.
+- Web UI: `Secure`/`HttpOnly`/`SameSite=Lax` session cookie, CSRF protection on mutations.
+- Feed/audio: constant-time credential comparison, rate limiting, no credentials in logs.
+
+## Repository layout
+
+Entries marked *(planned)* do not exist yet.
+
+```
+src/
+  app/                 # Next.js App Router: UI pages, api/health; feeds/, audio/ (planned)
+  lib/
+    env.ts             # validated configuration (zod), parsed on first use
+    db/                # Drizzle schema + client
+    storage/           # S3 client, key helpers, presigning
+    auth/              # (planned) web session, feed Basic auth, rate limiting
+    pipeline/          # (planned) validate, extract, estimate, script, synthesize, assemble, publish
+    providers/         # (planned) llm/ and tts/ adapters
+    feed/              # (planned) RSS rendering
+worker/index.ts        # migrations, pg-boss consumer
+drizzle/               # generated migrations (`npm run db:generate`)
+prompts/dialogue.md    # (planned)
+.railway/railway.ts    # Railway project: web, worker, postgres, bucket
+```
+
+### Local development
+
+There is no local stack: the app runs on the host against a Railway development
+environment's Postgres (its public URL) and bucket.
+
+```bash
+cp .env.example .env   # fill in from `railway variables` and `railway bucket credentials`
+npm run worker         # applies migrations, processes jobs
+npm run dev            # http://localhost:3000
+```
+
+`/api/health` answers `{"db":"ok","s3":"ok"}` once Postgres and the bucket are reachable.
+Schema changes: edit `src/lib/db/schema.ts`, run `npm run db:generate`, and the worker
+applies the new migration on its next start.
+
+## Web UI
+
+Server-rendered pages with server actions; plain CSS (`src/app/globals.css`), light and dark.
+Patterns borrowed from NotebookLM, ElevenLabs Studio, Audiobookshelf and private-podcast hosts
+(Castopod, Transistor): cost inside the action button, per-device feed credentials shown once.
+
+- **Login** — single user.
+- **Library** (`/`) — drop zone with upload progress; cover grid with chapter and published
+  counts; badges only for books that need attention.
+- **Book** (`/books/{id}`) — chapter table with words, estimated cost and status; sticky action
+  bar "Generate N episodes ($X)" with a confirm; in-page player and retry; "Listen in your
+  podcast app" box with the feed URL and app instructions; refreshes itself while jobs run.
+- **Settings** — podcast-app devices (create shows the password once, revoke, last used) and
+  the two hosts.
+
+## Open questions
+
+- Does Apple Podcasts send Basic-auth credentials (and follow the 302) when downloading
+  enclosures? First spike verifies; fallback is a signed, expiring token in the enclosure URL.
+- How 2,000-character ElevenLabs block seams sound in long episodes.
+- Chapter detection quality across real-world EPUBs and PDFs (TOC vs. spine mismatches,
+  PDFs without bookmarks).

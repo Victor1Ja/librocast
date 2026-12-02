@@ -1,0 +1,103 @@
+import { describe, expect, it } from "vitest";
+import { hashPassword, hashSecret, verifyPassword } from "@/lib/auth/crypto";
+import { parseBasicAuth } from "@/lib/auth/feed";
+import { decodeSession, encodeSession } from "@/lib/auth/session";
+import { renderFeed } from "@/lib/feed/rss";
+import { estimateChapter, targetDialogueChars } from "@/lib/pipeline/estimate";
+import { slugify } from "@/lib/pipeline/jobs";
+import { splitSections } from "@/lib/providers/llm";
+import { blockKey, MAX_BLOCK_CHARS, toBlocks } from "@/lib/providers/tts";
+import { keys } from "@/lib/storage/keys";
+
+describe("auth", () => {
+  it("hashes and verifies passwords", async () => {
+    const stored = await hashPassword("correct horse");
+    expect(await verifyPassword("correct horse", stored)).toBe(true);
+    expect(await verifyPassword("wrong", stored)).toBe(false);
+  });
+
+  it("signs sessions and rejects tampering and expiry", () => {
+    const secret = "s".repeat(40);
+    const token = encodeSession("user-1", Date.now() + 1000, secret);
+    expect(decodeSession(token, secret)).toBe("user-1");
+    expect(decodeSession(token, "x".repeat(40))).toBeNull();
+    expect(decodeSession(`${token}x`, secret)).toBeNull();
+    expect(decodeSession(encodeSession("user-1", Date.now() - 1, secret), secret)).toBeNull();
+  });
+
+  it("parses Basic auth with colons in the secret", () => {
+    const header = `Basic ${Buffer.from("lc-abc:se:cret").toString("base64")}`;
+    expect(parseBasicAuth(header)).toEqual({ username: "lc-abc", secret: "se:cret" });
+    expect(parseBasicAuth("Bearer x")).toBeNull();
+    expect(hashSecret("a")).toHaveLength(64);
+  });
+});
+
+describe("feed", () => {
+  it("escapes, blocks directories and labels AI audio", () => {
+    const xml = renderFeed(
+      { title: "Tom & Jerry <3", author: null, language: "es", coverUrl: null, feedUrl: "https://x/feeds/a.xml" },
+      [
+        {
+          id: "e1",
+          index: 1,
+          title: "Uno",
+          audioUrl: "https://x/audio/e1.mp3",
+          bytes: 10,
+          durationS: 3725,
+          publishedAt: new Date(0),
+          description: "Show notes & more",
+        },
+      ],
+    );
+    expect(xml).toContain("<title>Tom &amp; Jerry &lt;3</title>");
+    expect(xml).toContain("<itunes:block>Yes</itunes:block>");
+    expect(xml).toContain("AI-generated");
+    expect(xml).toContain("Show notes &amp; more");
+    expect(xml).toContain("<itunes:duration>01:02:05</itunes:duration>");
+    expect(xml).toContain('length="10" type="audio/mpeg"');
+  });
+});
+
+describe("generation helpers", () => {
+  it("keeps every TTS block under the limit and preserves text", () => {
+    const lines = [
+      { text: "Hola. ".repeat(500), voiceId: "a" },
+      { text: "Short reply.", voiceId: "b" },
+    ];
+    const blocks = toBlocks(lines);
+    for (const block of blocks) {
+      expect(block.reduce((n, l) => n + l.text.length, 0)).toBeLessThanOrEqual(MAX_BLOCK_CHARS);
+    }
+    expect(blocks.flat().at(-1)).toEqual({ text: "Short reply.", voiceId: "b" });
+    expect(blockKey(blocks[0], "m", "es")).not.toBe(blockKey(blocks[0], "m", "en"));
+  });
+
+  it("splits long chapters at paragraph breaks", () => {
+    const text = Array.from({ length: 10 }, (_, i) => `${i}`.repeat(30_000)).join("\n\n");
+    const sections = splitSections(text, 120_000);
+    expect(sections.length).toBeGreaterThan(1);
+    expect(sections.join("").replace(/\s/g, "")).toBe(text.replace(/\s/g, ""));
+  });
+
+  it("estimates within sensible bounds", () => {
+    expect(targetDialogueChars(1000)).toBe(3000);
+    expect(targetDialogueChars(1_000_000)).toBe(14_000);
+    const e = estimateChapter(30_000, "claude-sonnet-5-5", 0.15);
+    expect(e.usd).toBeGreaterThan(0.5);
+    expect(e.usd).toBeLessThan(5);
+  });
+
+  it("slugifies accents and symbols", () => {
+    expect(slugify("Cien años de soledad!")).toBe("cien-anos-de-soledad");
+  });
+});
+
+describe("episode versions", () => {
+  it("keeps version 1 at the original keys and gives later versions their own", () => {
+    expect(keys.episode("b", 3, 1)).toBe("books/b/episodes/3.mp3");
+    expect(keys.episode("b", 3, 2)).toBe("books/b/episodes/3.v2.mp3");
+    expect(keys.script("b", 3, "2", 1)).toBe("books/b/chapters/3/script.v2.json");
+    expect(keys.script("b", 3, "2", 2)).toBe("books/b/chapters/3/script.v2.e2.json");
+  });
+});

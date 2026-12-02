@@ -1,0 +1,15 @@
+// Deterministic keys let every pipeline stage check for its output before re-running.
+export const keys = {
+  source: (bookId: string) => `books/${bookId}/source`,
+  cover: (bookId: string, ext: string) => `books/${bookId}/cover.${ext}`,
+  chapterText: (bookId: string, n: number) => `books/${bookId}/chapters/${n}/text.txt`,
+  script: (bookId: string, n: number, promptVersion: string, version: number) =>
+    version === 1
+      ? `books/${bookId}/chapters/${n}/script.v${promptVersion}.json`
+      : `books/${bookId}/chapters/${n}/script.v${promptVersion}.e${version}.json`,
+  segment: (sha256: string) => `segments/${sha256}.mp3`,
+  theme: (bookId: string) => `books/${bookId}/music/theme.mp3`,
+  episode: (bookId: string, n: number, version: number) =>
+    version === 1 ? `books/${bookId}/episodes/${n}.mp3` : `books/${bookId}/episodes/${n}.v${version}.mp3`,
+  bookPrefix: (bookId: string) => `books/${bookId}/`,
+};

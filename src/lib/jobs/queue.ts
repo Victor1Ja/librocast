@@ -1,0 +1,45 @@
+import { PgBoss } from "pg-boss";
+import { env } from "@/lib/env";
+
+export const QUEUES = {
+  ingest: "book.ingest",
+  generate: "chapter.generate",
+} as const;
+
+export type IngestJob = { bookId: string };
+export type GenerateJob = { chapterId: string };
+
+// Scripting plus synthesis of a long chapter can take well over pg-boss's 15-minute default.
+export const GENERATE_OPTIONS = { retryLimit: 2, retryDelay: 60, retryBackoff: true, expireInSeconds: 3600 };
+export const INGEST_OPTIONS = { retryLimit: 1, retryDelay: 30, expireInSeconds: 900 };
+
+const globalForBoss = globalThis as unknown as { librocastBoss?: Promise<PgBoss> };
+
+/** Producer used by the web process; the worker owns the schema, queues and maintenance. */
+function producer(): Promise<PgBoss> {
+  globalForBoss.librocastBoss ??= (async () => {
+    const boss = new PgBoss({
+      connectionString: env().DATABASE_URL,
+      max: 2,
+      supervise: false,
+      schedule: false,
+      migrate: false,
+    });
+    boss.on("error", (error) => console.error("pg-boss:", error));
+    await boss.start();
+    return boss;
+  })();
+  return globalForBoss.librocastBoss;
+}
+
+export async function enqueueIngest(bookId: string): Promise<void> {
+  await (await producer()).send(QUEUES.ingest, { bookId } satisfies IngestJob, INGEST_OPTIONS);
+}
+
+export async function enqueueGenerate(chapterIds: string[]): Promise<void> {
+  if (chapterIds.length === 0) return;
+  await (await producer()).insert(
+    QUEUES.generate,
+    chapterIds.map((chapterId) => ({ data: { chapterId } satisfies GenerateJob, ...GENERATE_OPTIONS })),
+  );
+}
