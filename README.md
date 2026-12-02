@@ -21,6 +21,35 @@ episodes on 1–2 December 2026.
 ![ElevenLabs](https://img.shields.io/badge/voices-ElevenLabs%20v4-111)
 ![Railway](https://img.shields.io/badge/deploy-Railway-8a05ff)
 
+## Sample output
+
+The app made this script for the Dedication of Machiavelli's *The Prince*, from W. K.
+Marriott's public-domain translation. Here is an excerpt with the audio tags the two AI
+voices perform (ElevenLabs Eleven v4):
+
+```text
+host_b: It's only five paragraphs, but there's a nice puzzle in it. Everyone brings a
+        prince horses and jewels. What does a man bring when all he owns is what he knows?
+host_a: [curious] Start with the custom, then. Why does he open with horses?
+host_b: Because that's how courtiers won favor. [...] So you see horses, arms, cloth of
+        gold, precious stones.
+host_a: [dry] Basically a very expensive handshake.
+host_b: [chuckles] Yes. And the prince here is Lorenzo de' Medici.
+```
+
+## See it
+
+| Library | A book: chapters, cost estimate, versions |
+|---|---|
+| ![Library with an uploaded book](docs/media/screenshot-library.png) | ![Book page with chapter costs, a published episode and two chapters selected](docs/media/screenshot-book.png) |
+
+<p align="center"><img src="docs/media/screenshot-feed.png" alt="Private feed box with podcast app instructions" width="600"></p>
+
+The book page estimates the cost of each chapter before anything is spent. In the
+screenshot, two chapters are selected for $2.78. Published episodes play in the page, and
+"New version" regenerates a chapter. The feed box gives the private RSS address, which
+podcast apps open with a username and password for each device.
+
 ---
 
 ## How it was built: agentic development
