@@ -44,8 +44,9 @@ decisions, diagrams, plans; if it contradicts, **stop and surface it**; save the
 - 2026-12-02: expressive scripts, sound design and episode versions in progress
   ([plan 004](./plans/004-expressive-scripts.md)): per-book style analysis, oratory-based
   voice direction, Eleven v4, theme music, sound effects, show notes, version picker.
-- Next steps: deploy plan 004 and compare *El Príncipe* chapter 1 v1/v2, first commit
-  (deploys so far come from `railway up` of the working tree)
+- 2026-12-02: code on GitHub (`Victor1Ja/librocast`, `main`); Railway web and worker deploy
+  from it on every push (`.railway/railway.ts`), replacing `railway up` of the working tree.
+- Next steps: listen to *El Príncipe* chapter 1 v2 and generate with prompt v3
   ([ADR 0006](./decisions/0006-railway-template-distribution.md) is still proposed).
 
 ## Conventions

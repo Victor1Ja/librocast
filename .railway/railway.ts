@@ -1,4 +1,4 @@
-import { bucket, defineRailway, postgres, preserve, project, ref, service } from "railway/iac";
+import { bucket, defineRailway, github, postgres, preserve, project, ref, service } from "railway/iac";
 
 // Everything is created in the deploying user's own Railway project (ADR 0007).
 export default defineRailway(() => {
@@ -19,7 +19,11 @@ export default defineRailway(() => {
     RAILPACK_NODE_VERSION: "22",
   };
 
+  // Both services deploy every push to main; a fork puts its own repository here.
+  const source = github("Victor1Ja/librocast", { branch: "main" });
+
   const web = service("web", {
+    source,
     build: "npm run build",
     start: "npm start",
     healthcheck: "/api/health",
@@ -31,6 +35,7 @@ export default defineRailway(() => {
   });
 
   const worker = service("worker", {
+    source,
     // tsx runs the worker from source; skip the Next.js build.
     build: "npm run typecheck",
     start: "npm run worker",

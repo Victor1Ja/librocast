@@ -203,8 +203,8 @@ user's own Railway account:
 
 | Resource | Build / start | Notes |
 |---|---|---|
-| `web` | Railpack, `npm run build` / `npm start` | Healthcheck `/api/health`; Railway domain gives HTTPS (custom domain optional) |
-| `worker` | Railpack, `npm run typecheck` / `npm run worker` | `ffmpeg` installed via `RAILPACK_DEPLOY_APT_PACKAGES`; no public domain |
+| `web` | GitHub `main`; Railpack, `npm run build` / `npm start` | Healthcheck `/api/health`; Railway domain gives HTTPS (custom domain optional) |
+| `worker` | GitHub `main`; Railpack, `npm run typecheck` / `npm run worker` | `ffmpeg` installed via `RAILPACK_DEPLOY_APT_PACKAGES`; no public domain |
 | `postgres` | Railway Postgres | `DATABASE_URL` referenced by both services |
 | `media` | Railway Bucket (`ams`) | S3 credentials referenced as `S3_*` variables |
 
@@ -213,14 +213,22 @@ marks them `preserve()` and the user sets them as Railway variables. Configurati
 [ENV_VARS.md](./ENV_VARS.md). Each Railway project belongs to the user who deploys it — the
 project never operates an instance.
 
+Both services take their code from the GitHub repository named in `.railway/railway.ts`
+(`github("Victor1Ja/librocast", { branch: "main" })`): every push to `main` redeploys web
+and worker. The worker applies database migrations on start. Railway's GitHub app must have
+access to the repository; a fork changes the repository name there.
+
 ```bash
 railway link                 # or: railway init --name librocast
 railway config plan          # review
 railway config apply         # create services, database and bucket
 railway domain --service web # generated HTTPS domain (not managed by IaC)
 railway variable set AUTH_SECRET=... ADMIN_USERNAME=... ADMIN_PASSWORD=... --service web
-railway up --service web && railway up --service worker
+git push origin main         # web and worker deploy from GitHub
 ```
+
+`railway up --service <name>` still uploads the local working tree for a one-off deploy, but
+the next push to `main` replaces it.
 
 ## Security
 
