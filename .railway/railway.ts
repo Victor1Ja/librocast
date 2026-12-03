@@ -21,10 +21,24 @@ export default defineRailway(() => {
 
   // Both services deploy every push to main; a fork puts its own repository here.
   const source = github("Victor1Ja/librocast", { branch: "main" });
+  // Pushes that only touch docs, project memory, tests or this file change nothing that runs,
+  // so they skip the deploy (gitignore syntax: everything, minus these).
+  const watchPatterns = [
+    "**",
+    "!/project-memory/**",
+    "!/docs/**",
+    "!/*.md",
+    "!/LICENSE",
+    "!/tests/**",
+    "!/.railway/**",
+    "!/.github/**",
+    "!/ios/**",
+    "!/scripts/lint-docs.js",
+  ];
 
   const web = service("web", {
     source,
-    build: "npm run build",
+    build: { buildCommand: "npm run build", watchPatterns },
     start: "npm start",
     healthcheck: "/api/health",
     env: {
@@ -37,7 +51,7 @@ export default defineRailway(() => {
   const worker = service("worker", {
     source,
     // tsx runs the worker from source; skip the Next.js build.
-    build: "npm run typecheck",
+    build: { buildCommand: "npm run typecheck", watchPatterns },
     start: "npm run worker",
     env: {
       ...shared,

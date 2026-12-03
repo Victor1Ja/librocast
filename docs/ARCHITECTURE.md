@@ -216,7 +216,9 @@ project never operates an instance.
 Both services take their code from the GitHub repository named in `.railway/railway.ts`
 (`github("Victor1Ja/librocast", { branch: "main" })`): every push to `main` redeploys web
 and worker. The worker applies database migrations on start. Railway's GitHub app must have
-access to the repository; a fork changes the repository name there.
+access to the repository; a fork changes the repository name there. Watch paths skip the
+deploy when a push only touches `project-memory/`, `docs/`, root Markdown files, `tests/`,
+`.railway/` (applied with `railway config apply`, not by deploying) or `ios/`.
 
 ```bash
 railway link                 # or: railway init --name librocast

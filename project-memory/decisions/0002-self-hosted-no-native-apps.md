@@ -9,6 +9,10 @@ date: 2026-12-01
 
 # ADR 0002 — Self-hosted server, listening through existing podcast apps
 
+> Amended on 2026-12-03 by [ADR 0009](./0009-native-iphone-player.md) (proposed): librocast
+> adds its own iPhone player so releases can follow real listening; generic podcast apps keep
+> working through RSS.
+
 ## Context
 
 The original idea included Spotify-style apps for iOS, Android, Mac and Windows. Podcast
