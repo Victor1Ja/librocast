@@ -2,10 +2,12 @@
 
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { ensureAdmin } from "@/lib/auth/bootstrap";
-import { verifyPassword } from "@/lib/auth/crypto";
+import { hashPassword, randomToken, verifyPassword } from "@/lib/auth/crypto";
 import { createFeedCredential } from "@/lib/auth/feed";
+import { clientIp, isRateLimited, recordFailure } from "@/lib/auth/rate-limit";
 import { endSession, requireUser, startSession } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { books, chapters, feedCredentials, users, voiceProfiles } from "@/lib/db/schema";
@@ -17,12 +19,20 @@ import { defaultVoiceProfile } from "@/lib/voices";
 
 export type FormState = { error?: string; ok?: string; secret?: { label: string; username: string; password: string } };
 
+// Unknown usernames still pay for one scrypt, so response time does not reveal which exist.
+let dummyHash: Promise<string> | undefined;
+
 export async function login(_prev: FormState, form: FormData): Promise<FormState> {
+  const ip = clientIp(await headers());
+  if (await isRateLimited(ip)) return { error: "Too many failed attempts. Try again in 15 minutes." };
   await ensureAdmin();
   const username = String(form.get("username") ?? "");
   const password = String(form.get("password") ?? "");
   const [user] = await getDb().select().from(users).where(eq(users.username, username));
-  if (!user || !(await verifyPassword(password, user.passwordHash))) {
+  dummyHash ??= hashPassword(randomToken(16));
+  const valid = await verifyPassword(password, user?.passwordHash ?? (await dummyHash));
+  if (!user || !valid) {
+    await recordFailure(ip);
     return { error: "Incorrect username or password." };
   }
   await startSession(user.id);

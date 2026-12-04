@@ -169,7 +169,9 @@ books/{bookId}/episodes/{n}.v{v}.mp3                   # version v > 1
   web process never streams audio.
 - **Auth:** both endpoints require HTTP Basic auth over HTTPS. Feed credentials are separate
   from the web login: random passwords, one per device, stored hashed, revocable in the UI.
-  Failed attempts are rate-limited per IP with lockout (counters in Postgres).
+  Failed attempts (feed, audio and web login) are rate-limited per client IP with lockout
+  (counters in Postgres). The IP comes from Railway's `X-Real-IP`, never from the
+  client-controlled `X-Forwarded-For`.
 
 ## Data model (v1, Postgres)
 
@@ -238,7 +240,8 @@ the next push to `main` replaces it.
 - Upload limits (size, entry count, total uncompressed size) against zip bombs; reject zip
   entries with absolute paths or `..`; XML parsed with entity expansion disabled.
 - Bucket private; presigned URLs short-lived and only issued after Basic auth.
-- Web UI: `Secure`/`HttpOnly`/`SameSite=Lax` session cookie, CSRF protection on mutations.
+- Web UI: `Secure`/`HttpOnly`/`SameSite=Lax` session cookie, CSRF protection on mutations,
+  login rate-limited, `frame-ancestors 'none'`, `nosniff`, `no-referrer` and HSTS headers.
 - Feed/audio: constant-time credential comparison, rate limiting, no credentials in logs.
 
 ## Repository layout

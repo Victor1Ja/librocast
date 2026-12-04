@@ -1,23 +1,16 @@
 import { createHmac } from "node:crypto";
-import { and, eq, gte, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import { authFailures, feedCredentials } from "@/lib/db/schema";
+import { feedCredentials } from "@/lib/db/schema";
 import { env } from "@/lib/env";
 import { hashSecret, randomToken, safeEqual } from "./crypto";
-
-const WINDOW_MS = 15 * 60 * 1000;
-const MAX_FAILURES = 10;
+import { clientIp, isRateLimited, recordFailure, RETRY_AFTER_S } from "./rate-limit";
 
 export function parseBasicAuth(header: string | null): { username: string; secret: string } | null {
   if (!header?.startsWith("Basic ")) return null;
   const decoded = Buffer.from(header.slice(6), "base64").toString();
   const i = decoded.indexOf(":");
   return i > 0 ? { username: decoded.slice(0, i), secret: decoded.slice(i + 1) } : null;
-}
-
-function clientIp(request: Request): string {
-  // Railway's edge puts the real client address first in X-Forwarded-For.
-  return request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
 }
 
 const unauthorized = () =>
@@ -29,15 +22,12 @@ const unauthorized = () =>
 /** Returns the owner of a valid feed credential, or the response to send instead. */
 export async function authenticateFeed(request: Request): Promise<{ userId: string; credentialId: string } | Response> {
   const db = getDb();
-  const ip = clientIp(request);
-  const now = Date.now();
-
-  const [recent] = await db
-    .select({ total: sql<number>`coalesce(sum(${authFailures.count}), 0)::int` })
-    .from(authFailures)
-    .where(and(eq(authFailures.ip, ip), gte(authFailures.windowStart, new Date(now - WINDOW_MS))));
-  if (recent.total >= MAX_FAILURES) {
-    return new Response("Too many failed attempts", { status: 429, headers: { "Retry-After": "900" } });
+  const ip = clientIp(request.headers);
+  if (await isRateLimited(ip)) {
+    return new Response("Too many failed attempts", {
+      status: 429,
+      headers: { "Retry-After": String(RETRY_AFTER_S) },
+    });
   }
 
   const creds = parseBasicAuth(request.headers.get("authorization"));
@@ -52,13 +42,7 @@ export async function authenticateFeed(request: Request): Promise<{ userId: stri
       return { userId: row.userId, credentialId: row.id };
     }
 
-    await db
-      .insert(authFailures)
-      .values({ ip, windowStart: new Date(now - (now % WINDOW_MS)), count: 1 })
-      .onConflictDoUpdate({
-        target: [authFailures.ip, authFailures.windowStart],
-        set: { count: sql`${authFailures.count} + 1` },
-      });
+    await recordFailure(ip);
   }
   return unauthorized();
 }
