@@ -1,6 +1,6 @@
 ---
 title: Plan 004 — Expressive scripts and episode versions
-last_reviewed: 2026-12-02
+last_reviewed: 2026-12-04
 description: Analyse each book's narrative style once, write scripts that direct the voices (oratory techniques mapped to ElevenLabs tags and punctuation), move to Eleven v4, add theme music, sound effects and show notes, and keep episode versions with one chosen for the feed.
 topics: [plans, pipeline, prompts, elevenlabs, tts]
 status: in-progress
@@ -106,6 +106,19 @@ effects — "everything needed for a good podcast or audiobook".
 - Estimate now includes sound effects per episode and, once per book, the theme and the
   style analysis, priced in ElevenLabs credits (`ELEVENLABS_USD_PER_1K_CREDITS`, default
   0.20, replacing `TTS_USD_PER_1K_CHARS`); `style.max_sound_effects` caps effects per book.
+
+## Follow-ups done (2026-12-04)
+
+- **Block joins:** each 2,000-character request sends `previous_text` / `future_text` (100
+  characters of the neighbouring blocks); checked against `eleven_v4` in production.
+- **Stability per book:** the style analysis returns `voice_stability` (0.3–0.7) and every
+  block sends it as `settings.stability`; older styles use 0.5.
+- **Voices per book:** the style analysis describes a voice per host (`host_voices`); the book
+  page's "Design voices for this book" runs ElevenLabs Voice Design and the book's next
+  episodes use them. The API key lacks `voice_generation` today, so this waits for the author
+  to enable it.
+- **Music and effects switches** per book on the book page.
+- Still open: the author's verdict on prompt v3.
 
 ## Verification
 

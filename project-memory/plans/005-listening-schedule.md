@@ -1,9 +1,9 @@
 ---
 title: Plan 005 — Listening modes, librocast player and adaptive queue
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-04
 description: A user setting picks the listening app. With a generic podcast app, chapters are released on a simple calendar; with librocast's own player, an adaptive queue decides what to generate and when from real listening, to maximise content heard.
 topics: [plans, pipeline, scheduling, rss, costs, listening, player]
-status: proposed
+status: in-progress
 date: 2026-12-03
 author: agent
 ---
@@ -119,6 +119,30 @@ heard, budget.
 
 1. Defaults for the calendar (every day 07:00, 2 episodes, cap 6) and the monthly budget.
 2. Combined "My queue" feed for generic apps: yes or no.
+
+## Progress (2026-12-04)
+
+Phases 1 and 3 are implemented and deployed; decisions taken with the proposed defaults.
+
+- **Decisions:** calendar every day at 07:00, 2 episodes, at most 6 waiting; monthly budget
+  $20 (editable on `/queue`); the combined "My queue" feed exists (`/feeds/my-queue.xml`,
+  optional).
+- **Data:** migrations 0005–0007 add `listening_settings` (plus the last tick's note),
+  `queue_books`, `listening_events`, `episode_progress` (bookmark, heard at 95%), `likes`, and
+  `chapters.release_at` / `skipped` / `target_chars`.
+- **Worker:** `queue.tick` every 15 minutes (`src/lib/schedule/tick.ts`); rules are pure
+  functions in `src/lib/schedule/policy.ts` with tests (`tests/schedule.test.ts`). Chapters are
+  queued two hours before a calendar slot; the adaptive mode releases one hour before the
+  learned window and keeps the buffer; cold start until three listening days.
+- **Gating:** `episodes.published_at` is the release time; feeds, `/api/library` and the app
+  only see released episodes. Manual "Generate" still publishes at once.
+- **Web:** `/queue` (settings, rotation, next releases, listening per week and book, cost per
+  minute heard, the last tick's reasoning); book page: add to queue, mark as listened, skip
+  in schedule, "Scheduled for…".
+- **Audio requests** are stored as hints (`downloaded` for podcast apps, `started` for the web
+  player), once per episode a day; they never move the bookmark.
+- **Not done:** splitting long chapters into parts. Adaptive length only shortens the dialogue
+  toward the usual session (never below about 3 minutes).
 
 ## Verification plan
 

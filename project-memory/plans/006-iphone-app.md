@@ -97,6 +97,22 @@ listening setting, queue of books, release gating, listening events, adaptive po
   - The server URL is baked in at build time from `ios/Config/Local.xcconfig` (ignored by git;
     `Local.xcconfig.example` is committed) and can still be changed on the sign-in screen.
 
+### Progress (2026-12-04, later)
+
+- Checked on the iPhone by the author: locked-screen playback, autoplay to the next episode,
+  AirPods next/previous, interruptions, pause when the AirPods come out (AVPlayer does it).
+- **Sync:** `POST /api/app/events` (batched, idempotent by client id), `GET /api/app/state`
+  (bookmarks and likes), `PUT /api/app/likes`. The app queues events and likes offline and
+  pulls on launch and when it comes back to the foreground.
+- **Suggestions and autoplay:** `GET /api/app/home` gives the next unheard episode per book in
+  the adaptive policy's order ("Para ti" on Inicio); when the queue ends, autoplay continues
+  with the best-scored other book (switch in Ajustes).
+- **Downloads:** per episode and per book, stored in Application Support (excluded from
+  backups); the player prefers the file. Foreground `URLSession`, so a download started with
+  the app open finishes while it stays open or briefly in the background.
+- **Pending:** TestFlight (needs a paid Apple Developer account); background downloads that
+  survive the app being closed.
+
 ## Verification plan
 
 - Unit tests for the API (auth, events idempotency, home ordering) with `npm test`; XCTest
