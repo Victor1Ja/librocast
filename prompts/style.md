@@ -51,5 +51,11 @@ Return:
   few or none. Give two or three examples that fit.
 - `max_sound_effects`: the most sound effects one episode may use, from 0 to 4, consistent
   with `sound_design`.
+- `voice_stability`: how steady the voices should be, from 0.3 (free, expressive, for lively
+  or emotional books) to 0.7 (even and composed, for dense or solemn ones); 0.5 is neutral.
+- `host_voices`: one sentence per host describing a voice that suits this book, for a voice
+  designer: gender, age range, accent fitting the book's language, timbre, energy and manner
+  (for example "A woman in her forties with a warm, low Castilian Spanish voice, calm and
+  wry, like a seasoned radio presenter"). Describe sound only; never name a real person.
 
 Write every field in English, except quoted words from the book and pronunciation notes.

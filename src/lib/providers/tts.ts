@@ -51,14 +51,36 @@ export function toBlocks(lines: VoicedLine[], max = MAX_BLOCK_CHARS): VoicedLine
   return blocks;
 }
 
+/** ElevenLabs accepts up to 100 characters of neighbouring text for continuity. */
+const CONTEXT_CHARS = 100;
+
+/**
+ * How a block joins its neighbours, so intonation carries across the 2,000-character cut
+ * instead of resetting: the end of the previous block and the start of the next one.
+ */
+export interface BlockContext {
+  previousText?: string;
+  futureText?: string;
+  stability?: number;
+}
+
+export function blockContext(blocks: VoicedLine[][], i: number, stability?: number): BlockContext {
+  const text = (b?: VoicedLine[]) => b?.map((l) => l.text).join(" ") ?? "";
+  const previous = text(blocks[i - 1]).slice(-CONTEXT_CHARS).trim();
+  const future = text(blocks[i + 1]).slice(0, CONTEXT_CHARS).trim();
+  return { ...(previous ? { previousText: previous } : {}), ...(future ? { futureText: future } : {}), ...(stability !== undefined ? { stability } : {}) };
+}
+
 /** Content hash of everything that affects the audio, so a retry never pays twice. */
-export function blockKey(block: VoicedLine[], model: string, language: string | null): string {
+export function blockKey(block: VoicedLine[], model: string, language: string | null, context: BlockContext = {}): string {
+  // Blocks voiced before context existed keep their old key, so their cached audio is reused.
+  const extra = Object.keys(context).length ? { context } : {};
   return createHash("sha256")
-    .update(JSON.stringify({ provider: "elevenlabs", model, language, block }))
+    .update(JSON.stringify({ provider: "elevenlabs", model, language, block, ...extra }))
     .digest("hex");
 }
 
-export async function synthesizeBlock(block: VoicedLine[], language: string | null): Promise<Uint8Array> {
+export async function synthesizeBlock(block: VoicedLine[], language: string | null, context: BlockContext = {}): Promise<Uint8Array> {
   const { ELEVENLABS_API_KEY, ELEVENLABS_MODEL } = env();
   if (!ELEVENLABS_API_KEY) throw new Error("ELEVENLABS_API_KEY is not set on the worker service.");
   const response = await fetch("https://api.elevenlabs.io/v1/text-to-dialogue?output_format=mp3_44100_128", {
@@ -68,6 +90,9 @@ export async function synthesizeBlock(block: VoicedLine[], language: string | nu
       model_id: ELEVENLABS_MODEL,
       inputs: block.map((l) => ({ text: l.text, voice_id: l.voiceId })),
       ...(language ? { language_code: language.slice(0, 2).toLowerCase() } : {}),
+      ...(context.previousText ? { previous_text: context.previousText } : {}),
+      ...(context.futureText ? { future_text: context.futureText } : {}),
+      ...(context.stability !== undefined ? { settings: { stability: context.stability } } : {}),
     }),
   });
   if (!response.ok) {

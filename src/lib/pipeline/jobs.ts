@@ -4,7 +4,8 @@ import { books, chapters, costLedger, episodes, voiceProfiles } from "@/lib/db/s
 import { env } from "@/lib/env";
 import { analyzeStyle, type BookStyle, type DialogueLine, parseStyle, PROMPT_VERSION, writeDialogue } from "@/lib/providers/llm";
 import { composeTheme, sfxKey, synthesizeSfx } from "@/lib/providers/sound";
-import { blockKey, synthesizeBlock, toBlocks, type VoicedLine } from "@/lib/providers/tts";
+import { designVoice } from "@/lib/providers/voice-design";
+import { blockContext, blockKey, synthesizeBlock, toBlocks, type VoicedLine } from "@/lib/providers/tts";
 import { keys } from "@/lib/storage/keys";
 import { exists, getBytes, getText, putObject } from "@/lib/storage/s3";
 import { defaultVoiceProfile, languageName } from "@/lib/voices";
@@ -144,6 +145,28 @@ async function ensureBookStyle(book: typeof books.$inferSelect): Promise<BookSty
   return style;
 }
 
+/**
+ * Designs the two host voices for a book from its style and keeps them for its next episodes.
+ * Styles analysed before voice briefs existed are analysed again first.
+ */
+export async function designBookVoices(bookId: string): Promise<void> {
+  const db = getDb();
+  const [book] = await db.select().from(books).where(eq(books.id, bookId));
+  if (!book) return;
+  let style = parseStyle(book.style);
+  if (!style?.host_voices) {
+    await db.update(books).set({ style: null }).where(eq(books.id, book.id));
+    style = await ensureBookStyle({ ...book, style: null });
+  }
+  const briefs = style.host_voices;
+  if (!briefs) throw new Error("The style analysis did not describe the host voices.");
+  // A seed from the book id keeps a retry from designing different voices.
+  const seed = parseInt(book.id.replace(/-/g, "").slice(0, 8), 16);
+  const hostAVoice = await designVoice(`librocast · ${book.title.slice(0, 40)} · A`, briefs.host_a, seed);
+  const hostBVoice = await designVoice(`librocast · ${book.title.slice(0, 40)} · B`, briefs.host_b, seed + 1);
+  await db.update(books).set({ hostAVoice, hostBVoice }).where(eq(books.id, book.id));
+}
+
 /** Composes the book's instrumental theme once; every episode of the book shares it. */
 async function ensureBookTheme(book: typeof books.$inferSelect, style: BookStyle): Promise<Uint8Array> {
   const key = keys.theme(book.id);
@@ -249,7 +272,11 @@ export async function generateChapter(chapterId: string): Promise<void> {
         sfxLeft--;
         continue;
       }
-      const voiced = { text: l.text, voiceId: l.speaker === "host_a" ? profile.hostAVoice : profile.hostBVoice };
+      // Voices designed for this book win over the profile's.
+      const voiced = {
+        text: l.text,
+        voiceId: l.speaker === "host_a" ? (book.hostAVoice ?? profile.hostAVoice) : (book.hostBVoice ?? profile.hostBVoice),
+      };
       const last = runs.at(-1);
       if (last?.kind === "voice") last.lines.push(voiced);
       else runs.push({ kind: "voice", lines: [voiced] });
@@ -271,14 +298,16 @@ export async function generateChapter(chapterId: string): Promise<void> {
         sfxSeconds += SFX_SECONDS;
         continue;
       }
-      for (const block of toBlocks(run.lines)) {
-        const key = keys.segment(blockKey(block, ELEVENLABS_MODEL, book.language));
+      const blocks = toBlocks(run.lines);
+      for (const [i, block] of blocks.entries()) {
+        const context = blockContext(blocks, i, style?.voice_stability);
+        const key = keys.segment(blockKey(block, ELEVENLABS_MODEL, book.language, context));
         const cached = (await exists(key)) ? await getBytes(key) : null;
         if (cached) {
           segments.push(cached);
           continue;
         }
-        const audio = await synthesizeBlock(block, book.language);
+        const audio = await synthesizeBlock(block, book.language, context);
         await putObject(key, audio, "audio/mpeg");
         segments.push(audio);
         paidChars += block.reduce((n, l) => n + l.text.length, 0);

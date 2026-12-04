@@ -97,6 +97,9 @@ export const books = pgTable(
     // Off gives a plain audiobook feel: no theme music, or no narrative sound effects.
     musicEnabled: boolean("music_enabled").notNull().default(true),
     sfxEnabled: boolean("sfx_enabled").notNull().default(true),
+    // Voices designed for this book from its style (ElevenLabs Voice Design); null uses Settings → Hosts.
+    hostAVoice: text("host_a_voice"),
+    hostBVoice: text("host_b_voice"),
     createdAt: createdAt(),
   },
   (t) => [

@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { chooseFeedVersion, deleteBook, generateEpisodes, newVersion, retryChapter } from "../../../actions";
-import { addToQueue, markListened, removeFromQueue, setBookAudio, toggleSkip } from "../../../queue-actions";
+import { addToQueue, designVoices, markListened, removeFromQueue, resetVoices, setBookAudio, toggleSkip } from "../../../queue-actions";
 import { CopyField } from "../../queue/client";
 import { minutes, StatusBadge, usd } from "../../ui";
 
@@ -297,6 +297,25 @@ export function BookAudio({ bookId, music, sfx }: { bookId: string; music: boole
         <input type="checkbox" name="sfx" defaultChecked={sfx} onChange={(e) => e.currentTarget.form?.requestSubmit()} />
         Sound effects
       </label>
+    </form>
+  );
+}
+
+/** Voices made for this book from its style, or the hosts from Settings. */
+export function BookVoices({ bookId, designed }: { bookId: string; designed: boolean }) {
+  return (
+    <form
+      action={designed ? resetVoices : designVoices}
+      className="row small"
+      onSubmit={(e) => {
+        if (!designed && !confirm("Design two voices for this book with ElevenLabs Voice Design? It uses ElevenLabs credits and adds two voices to your account. Episodes made after that use them.")) {
+          e.preventDefault();
+        }
+      }}
+    >
+      <input type="hidden" name="bookId" value={bookId} />
+      {designed && <span className="badge badge-ok">Voices designed for this book</span>}
+      <button className="btn-link small">{designed ? "Use the Settings hosts" : "Design voices for this book"}</button>
     </form>
   );
 }

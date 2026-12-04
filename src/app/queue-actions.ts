@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
 import { books, chapters, listeningSettings, queueBooks } from "@/lib/db/schema";
+import { enqueueVoices } from "@/lib/jobs/queue";
 import { setListened } from "@/lib/listening/progress";
 import { settingsFor } from "@/lib/schedule/tick";
 
@@ -119,5 +120,19 @@ export async function setBookAudio(form: FormData): Promise<void> {
     .update(books)
     .set({ musicEnabled: form.get("music") === "on", sfxEnabled: form.get("sfx") === "on" })
     .where(eq(books.id, book.id));
+  revalidatePath(`/books/${book.id}`);
+}
+
+/** Asks the worker to design voices for this book from its style (ElevenLabs Voice Design). */
+export async function designVoices(form: FormData): Promise<void> {
+  const { book } = await ownBook(String(form.get("bookId")));
+  await enqueueVoices(book.id);
+  revalidatePath(`/books/${book.id}`);
+}
+
+/** Back to the hosts in Settings; the designed voices stay in the ElevenLabs account. */
+export async function resetVoices(form: FormData): Promise<void> {
+  const { book } = await ownBook(String(form.get("bookId")));
+  await getDb().update(books).set({ hostAVoice: null, hostBVoice: null }).where(eq(books.id, book.id));
   revalidatePath(`/books/${book.id}`);
 }

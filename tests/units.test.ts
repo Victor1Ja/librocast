@@ -113,3 +113,20 @@ describe("episode versions", () => {
     expect(keys.script("b", 3, "2", 2)).toBe("books/b/chapters/3/script.v2.e2.json");
   });
 });
+
+describe("voice block joins", () => {
+  it("passes up to 100 characters of the neighbouring blocks and keeps old cache keys", async () => {
+    const { blockContext } = await import("@/lib/providers/tts");
+    const a = [{ text: "x".repeat(150) + "END", voiceId: "a" }];
+    const b = [{ text: "middle", voiceId: "b" }];
+    const c = [{ text: "START" + "y".repeat(150), voiceId: "a" }];
+    const ctx = blockContext([a, b, c], 1, 0.4);
+    expect(ctx.previousText?.endsWith("END")).toBe(true);
+    expect(ctx.previousText?.length).toBeLessThanOrEqual(100);
+    expect(ctx.futureText?.startsWith("START")).toBe(true);
+    expect(ctx.stability).toBe(0.4);
+    expect(blockContext([b], 0)).toEqual({});
+    expect(blockKey(b, "m", "es")).toBe(blockKey(b, "m", "es", {}));
+    expect(blockKey(b, "m", "es")).not.toBe(blockKey(b, "m", "es", ctx));
+  });
+});

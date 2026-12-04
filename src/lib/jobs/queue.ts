@@ -5,10 +5,12 @@ export const QUEUES = {
   ingest: "book.ingest",
   generate: "chapter.generate",
   tick: "queue.tick",
+  voices: "book.voices",
 } as const;
 
 export type IngestJob = { bookId: string };
 export type GenerateJob = { chapterId: string };
+export type VoicesJob = { bookId: string };
 
 // Scripting plus synthesis of a long chapter can take well over pg-boss's 15-minute default.
 export const GENERATE_OPTIONS = { retryLimit: 2, retryDelay: 60, retryBackoff: true, expireInSeconds: 3600 };
@@ -37,6 +39,12 @@ function producer(): Promise<PgBoss> {
 
 export async function enqueueIngest(bookId: string): Promise<void> {
   await (await producer()).send(QUEUES.ingest, { bookId } satisfies IngestJob, INGEST_OPTIONS);
+}
+
+export const VOICES_OPTIONS = { retryLimit: 1, retryDelay: 60, expireInSeconds: 600 };
+
+export async function enqueueVoices(bookId: string): Promise<void> {
+  await (await producer()).send(QUEUES.voices, { bookId } satisfies VoicesJob, VOICES_OPTIONS);
 }
 
 export async function enqueueGenerate(chapterIds: string[]): Promise<void> {

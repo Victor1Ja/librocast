@@ -41,12 +41,22 @@ export const BookStyle = z.object({
   music_brief: z.string(),
   sound_design: z.string(),
   max_sound_effects: z.number().int().min(0).max(4),
+  voice_stability: z.number().min(0).max(1),
+  host_voices: z.object({ host_a: z.string(), host_b: z.string() }),
 });
-export type BookStyle = z.infer<typeof BookStyle>;
+/** A stored style; books analysed before voice design existed have no `host_voices`. */
+export type BookStyle = Omit<z.infer<typeof BookStyle>, "host_voices"> & { host_voices?: z.infer<typeof BookStyle>["host_voices"] };
 
-/** Styles analysed before `max_sound_effects` existed keep working with the old cap of two. */
+/**
+ * Styles analysed before later fields existed keep working: the old cap of two effects,
+ * neutral stability and no designed voices.
+ */
 export function parseStyle(value: unknown): BookStyle | null {
-  const parsed = BookStyle.extend({ max_sound_effects: z.number().int().min(0).max(4).default(2) }).safeParse(value);
+  const parsed = BookStyle.extend({
+    max_sound_effects: z.number().int().min(0).max(4).default(2),
+    voice_stability: z.number().min(0).max(1).default(0.5),
+    host_voices: BookStyle.shape.host_voices.optional(),
+  }).safeParse(value);
   return parsed.success ? parsed.data : null;
 }
 

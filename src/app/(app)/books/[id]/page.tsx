@@ -9,7 +9,7 @@ import { parseStyle } from "@/lib/providers/llm";
 import { keys } from "@/lib/storage/keys";
 import { exists } from "@/lib/storage/s3";
 import { Cover, StatusBadge } from "../../ui";
-import { AutoRefresh, BookAudio, type ChapterItem, ChapterTable, DeleteBook, FeedBox, QueueButton } from "./client";
+import { AutoRefresh, BookAudio, BookVoices, type ChapterItem, ChapterTable, DeleteBook, FeedBox, QueueButton } from "./client";
 
 const WORKING = ["queued", "scripting", "synthesizing", "assembling"];
 
@@ -96,6 +96,7 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
           <div className="row">
             <QueueButton bookId={book.id} inQueue={Boolean(inQueue)} />
             <BookAudio bookId={book.id} music={book.musicEnabled} sfx={book.sfxEnabled} />
+            <BookVoices bookId={book.id} designed={Boolean(book.hostAVoice && book.hostBVoice)} />
           </div>
         </div>
       </div>
