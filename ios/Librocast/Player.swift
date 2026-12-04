@@ -20,6 +20,13 @@ final class Player: ObservableObject {
     private var rateObserver: NSKeyValueObservation?
     private var queuedIDs: [ObjectIdentifier: Int] = [:]
 
+    /// Listening events for the server: kind ("started", "progress", "paused", "completed") and position.
+    var onEvent: ((Episode, String, Double) -> Void)?
+    /// Called when the last episode of the queue ends, so autoplay can carry on with a suggestion.
+    var onQueueEnd: (() -> Void)?
+    /// A downloaded copy, when there is one, so episodes play offline.
+    var localFile: ((Episode) -> URL?)?
+
     init() {
         configureSession()
         configureRemoteCommands()
@@ -31,11 +38,17 @@ final class Player: ObservableObject {
         }
         rateObserver = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
             DispatchQueue.main.async {
-                self?.isPlaying = player.timeControlStatus != .paused
-                self?.updateNowPlaying()
+                guard let self else { return }
+                let playing = player.timeControlStatus != .paused
+                if playing != self.isPlaying, let track = self.current {
+                    self.onEvent?(track.episode, playing ? "started" : "paused", self.elapsed)
+                }
+                self.isPlaying = playing
+                self.updateNowPlaying()
             }
         }
         NotificationCenter.default.addObserver(self, selector: #selector(interrupted(_:)), name: AVAudioSession.interruptionNotification, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(finished(_:)), name: AVPlayerItem.didPlayToEndTimeNotification, object: nil)
     }
 
     // MARK: Queue
@@ -82,7 +95,8 @@ final class Player: ObservableObject {
         player.removeAllItems()
         queuedIDs = [:]
         for i in start..<queue.count {
-            let item = AVPlayerItem(url: queue[i].episode.audioURL)
+            let episode = queue[i].episode
+            let item = AVPlayerItem(url: localFile?(episode) ?? episode.audioURL)
             queuedIDs[ObjectIdentifier(item)] = i
             player.insert(item, after: nil)
         }
@@ -105,6 +119,36 @@ final class Player: ObservableObject {
         if d.isFinite, d > 0 { duration = d }
         // The first tick fires at 0:00 before the resume seek lands; saving it would lose the bookmark.
         if elapsed > 5, Int(elapsed) % 10 == 0 { Progress.save(elapsed, for: queue[i].episode.id) }
+        if elapsed > 5, Int(elapsed) % 15 == 0, Int(elapsed) != lastReported {
+            lastReported = Int(elapsed)
+            onEvent?(queue[i].episode, "progress", elapsed)
+        }
+    }
+
+    private var lastReported = -1
+
+    /// Appends tracks without interrupting what is playing (autoplay of suggestions).
+    func append(_ tracks: [Track]) {
+        let wasIdle = player.currentItem == nil
+        for track in tracks where !queue.contains(where: { $0.id == track.id }) {
+            queue.append(track)
+            let item = AVPlayerItem(url: localFile?(track.episode) ?? track.episode.audioURL)
+            queuedIDs[ObjectIdentifier(item)] = queue.count - 1
+            player.insert(item, after: nil)
+        }
+        if wasIdle { player.play() }
+    }
+
+    @objc private func finished(_ note: Notification) {
+        guard let item = note.object as? AVPlayerItem, let i = queuedIDs[ObjectIdentifier(item)] else { return }
+        DispatchQueue.main.async {
+            let episode = self.queue[i].episode
+            let end = episode.durationSeconds ?? self.duration
+            Progress.save(end, for: episode.id)
+            Progress.markCompleted(episode.id)
+            self.onEvent?(episode, "completed", end)
+            if i == self.queue.count - 1 { self.onQueueEnd?() }
+        }
     }
 
     // MARK: System integration
@@ -181,10 +225,24 @@ enum Progress {
         return min(position(for: episode.id) / d, 1)
     }
 
-    /// The last seconds are the outro music, so near the end counts as heard.
+    /// The last seconds are the outro music, so near the end counts as heard; so does the server saying so.
     static func isFinished(_ episode: Episode) -> Bool {
+        if UserDefaults.standard.bool(forKey: "done:\(episode.id)") { return true }
         guard let d = episode.durationSeconds, d > 0 else { return false }
         return position(for: episode.id) >= d - 15
+    }
+
+    static func markCompleted(_ id: String, _ done: Bool = true) {
+        UserDefaults.standard.set(done, forKey: "done:\(id)")
+    }
+
+    /// A bookmark from the server; kept only when it is newer than the one on this phone.
+    static func merge(position: Double, completed: Bool, updatedAt: Date, for id: String) {
+        if updatedAt.timeIntervalSince1970 > lastPlayed(id) {
+            UserDefaults.standard.set(position, forKey: "pos:\(id)")
+            UserDefaults.standard.set(updatedAt.timeIntervalSince1970, forKey: "at:\(id)")
+        }
+        if completed { markCompleted(id) }
     }
 }
 

@@ -13,6 +13,10 @@ enum Route: Hashable {
 struct ContentView: View {
     @EnvironmentObject private var credentials: Credentials
     @EnvironmentObject private var library: Library
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var likes: Likes
+    @EnvironmentObject private var sync: Sync
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         Group {
@@ -21,12 +25,28 @@ struct ContentView: View {
                     Tab("Inicio", systemImage: "house.fill") { NavigationStack { HomeView().withRoutes() } }
                     Tab("Me gusta", systemImage: "heart.fill") { NavigationStack { LikedView().withRoutes() } }
                 }
-                .task(id: credentials.username) { await library.load(credentials) }
+                .task(id: credentials.username) {
+                    connectSync()
+                    await sync.pull(into: likes)
+                    await library.load(credentials)
+                }
+                .onChange(of: scenePhase) { _, phase in
+                    // Coming back pulls what another device did; leaving sends what this one did.
+                    if phase == .active { Task { await sync.pull(into: likes) } }
+                    if phase == .background { Task { await sync.flush() } }
+                }
             } else {
                 SignInView()
             }
         }
         .background(Color.black)
+    }
+
+    private func connectSync() {
+        sync.credentials = credentials
+        player.onEvent = { [weak sync] episode, kind, position in sync?.record(episode, kind: kind, position: position) }
+        likes.onChange = { [weak sync] id, liked in sync?.like(id, liked) }
+        sync.adoptLocalLikes(likes.ids)
     }
 }
 

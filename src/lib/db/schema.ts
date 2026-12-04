@@ -1,6 +1,7 @@
 import {
   type AnyPgColumn,
   bigint,
+  boolean,
   index,
   integer,
   jsonb,
@@ -93,6 +94,9 @@ export const books = pgTable(
     voiceProfileId: uuid("voice_profile_id").references(() => voiceProfiles.id),
     // Narrative style analysed once per book and fed to every chapter's script prompt.
     style: jsonb("style"),
+    // Off gives a plain audiobook feel: no theme music, or no narrative sound effects.
+    musicEnabled: boolean("music_enabled").notNull().default(true),
+    sfxEnabled: boolean("sfx_enabled").notNull().default(true),
     createdAt: createdAt(),
   },
   (t) => [
@@ -120,6 +124,10 @@ export const chapters = pgTable(
     feedEpisodeId: uuid("feed_episode_id").references((): AnyPgColumn => episodes.id, {
       onDelete: "set null",
     }),
+    // Set by the release schedule; the episode stays hidden from feeds and the app until then.
+    releaseAt: timestamp("release_at", { withTimezone: true }),
+    // Front matter, index and the like: never scheduled.
+    skipped: boolean("skipped").notNull().default(false),
   },
   (t) => [uniqueIndex("chapters_book_index_idx").on(t.bookId, t.index)],
 );
@@ -173,4 +181,96 @@ export const authFailures = pgTable(
     count: integer("count").notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.ip, t.windowStart] })],
+);
+
+/** How the user listens and what the release schedule may do (plan 005). */
+export const listeningSettings = pgTable("listening_settings", {
+  userId: uuid("user_id")
+    .primaryKey()
+    .references(() => users.id, { onDelete: "cascade" }),
+  // generic: a podcast app gets a fixed calendar; librocast: the iPhone app gets the adaptive queue.
+  mode: text("mode", { enum: ["generic", "librocast"] }).notNull().default("generic"),
+  timeZone: text("time_zone").notNull().default("UTC"),
+  monthlyBudgetUsd: numeric("monthly_budget_usd", { precision: 8, scale: 2 }).notNull().default("20"),
+  releaseTime: text("release_time").notNull().default("07:00"),
+  // 0 = Sunday … 6 = Saturday.
+  releaseDays: integer("release_days").array().notNull().default([0, 1, 2, 3, 4, 5, 6]),
+  episodesPerRelease: integer("episodes_per_release").notNull().default(2),
+  waitingCap: integer("waiting_cap").notNull().default(6),
+  paused: boolean("paused").notNull().default(false),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Books in rotation, in priority order (lower first). */
+export const queueBooks = pgTable(
+  "queue_books",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    bookId: uuid("book_id")
+      .notNull()
+      .references(() => books.id, { onDelete: "cascade" }),
+    priority: integer("priority").notNull(),
+    active: boolean("active").notNull().default(true),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.bookId] })],
+);
+
+/** Raw listening history from the player, audio requests and "Mark as listened". */
+export const listeningEvents = pgTable(
+  "listening_events",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    episodeId: uuid("episode_id")
+      .notNull()
+      .references(() => episodes.id, { onDelete: "cascade" }),
+    source: text("source", { enum: ["player", "audio_request", "manual"] }).notNull(),
+    kind: text("kind", { enum: ["started", "progress", "paused", "completed", "downloaded"] }).notNull(),
+    positionS: integer("position_s").notNull().default(0),
+    device: text("device"),
+    // Lets the app resend a batch after a dropped connection without double counting.
+    clientEventId: text("client_event_id"),
+    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("listening_events_user_time_idx").on(t.userId, t.occurredAt),
+    uniqueIndex("listening_events_client_idx").on(t.userId, t.clientEventId),
+  ],
+);
+
+/** Where each episode was left and whether it counts as heard; derived from the events. */
+export const episodeProgress = pgTable(
+  "episode_progress",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    episodeId: uuid("episode_id")
+      .notNull()
+      .references(() => episodes.id, { onDelete: "cascade" }),
+    positionS: integer("position_s").notNull().default(0),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.episodeId] })],
+);
+
+export const likes = pgTable(
+  "likes",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    episodeId: uuid("episode_id")
+      .notNull()
+      .references(() => episodes.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.episodeId] })],
 );

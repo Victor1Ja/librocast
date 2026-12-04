@@ -74,16 +74,25 @@ final class Library: ObservableObject {
     }
 }
 
-/// Episodes the listener marked with a heart, newest first. Kept on the phone for now.
+/// Episodes the listener marked with a heart, newest first; synced with the server.
 final class Likes: ObservableObject {
     @Published private(set) var ids: [String]
+    /// Tells the server; set by the app once signed in.
+    var onChange: ((String, Bool) -> Void)?
 
     init() { ids = UserDefaults.standard.stringArray(forKey: "likes") ?? [] }
 
     func contains(_ id: String) -> Bool { ids.contains(id) }
 
     func toggle(_ id: String) {
-        if let i = ids.firstIndex(of: id) { ids.remove(at: i) } else { ids.insert(id, at: 0) }
+        let liked: Bool
+        if let i = ids.firstIndex(of: id) { ids.remove(at: i); liked = false } else { ids.insert(id, at: 0); liked = true }
+        UserDefaults.standard.set(ids, forKey: "likes")
+        onChange?(id, liked)
+    }
+
+    func replace(with server: [String]) {
+        ids = server
         UserDefaults.standard.set(ids, forKey: "likes")
     }
 }

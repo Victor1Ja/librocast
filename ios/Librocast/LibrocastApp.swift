@@ -6,6 +6,7 @@ struct LibrocastApp: App {
     @StateObject private var credentials = Credentials()
     @StateObject private var library = Library()
     @StateObject private var likes = Likes()
+    @StateObject private var sync = Sync()
 
     var body: some Scene {
         WindowGroup {
@@ -14,6 +15,7 @@ struct LibrocastApp: App {
                 .environmentObject(credentials)
                 .environmentObject(library)
                 .environmentObject(likes)
+                .environmentObject(sync)
                 .preferredColorScheme(.dark)
                 .tint(.librocast)
         }

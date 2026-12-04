@@ -2,6 +2,10 @@ import Foundation
 
 struct Episode: Identifiable, Equatable {
     let id: String
+    /// The server's episode id; feeds write guids as "librocast-<id>".
+    var serverID: String? {
+        id.hasPrefix("librocast-") ? String(id.dropFirst("librocast-".count)) : nil
+    }
     let title: String
     let audioURL: URL
     let durationSeconds: Double?
