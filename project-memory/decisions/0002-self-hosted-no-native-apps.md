@@ -12,6 +12,9 @@ date: 2026-12-01
 > Amended on 2026-12-03 by [ADR 0009](./0009-native-iphone-player.md) (proposed): librocast
 > adds its own iPhone player so releases can follow real listening; generic podcast apps keep
 > working through RSS.
+>
+> 2026-12-03: [ADR 0010](./0010-native-app-for-learning.md) proposes a native iOS app for the
+> learning-platform pivot; if accepted, it supersedes the "no native apps" part of this ADR.
 
 ## Context
 

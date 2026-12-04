@@ -1,0 +1,119 @@
+---
+title: Plan 007 — Offline learning app by 2026-12-24
+last_reviewed: 2026-12-04
+description: Phased plan for the learning-platform pivot — an offline-first iOS app with quizzes and spaced repetition before the Cuba trip, then the tutor call, daily briefing and voice capture.
+topics: [plans, ios, offline, learning, quiz, spaced-repetition]
+status: proposed
+date: 2026-12-03
+author: agent
+---
+
+# Plan 007 — Offline learning app by 2026-12-24
+
+From the author's self-note of 2026-12-03
+([vision](../business-rules/learning-platform-vision.md)). Hard date: a usable offline
+version on the iPhone before leaving for Cuba (~2026-12-24, about three weeks, very limited
+connectivity). Architecture proposed in
+[ADR 0010](../decisions/0010-native-app-for-learning.md).
+
+## Phase 0 — research (done 2026-12-04)
+
+- Learning science → [learning research](../business-rules/learning-research.md): retrieval
+  practice and spacing are the big levers; passive listening is the weakest mode; the tutor
+  must make the listener produce answers. Its design principles apply to every phase below.
+- Existing products → [market landscape](../business-rules/market-landscape.md#learning-platforms-researched-2026-12-04):
+  NotebookLM is closest but has no spaced-repetition scheduler and is not self-hostable;
+  nothing found closes the full loop.
+- Services from Cuba (the author's own use while travelling, not a market): Anthropic and
+  ElevenLabs block Cuba, Apple has no App Store or iCloud there, GitHub works, Railway is
+  unverified. Everything must be on the phone before leaving.
+
+## Phase 1 — must ship before 2026-12-24 (offline core)
+
+### Server (existing Next.js + worker)
+
+- `[NEW]` quiz generation step: for each chapter, the LLM extracts key concepts and writes
+  quiz items (question, reference answer, grading rubric, concept, difficulty); ElevenLabs
+  voices each question and answer so the phone only plays audio.
+- `[MODIFY]` episode script prompt: 1–2 spoken pre-questions at the start, answered in the
+  episode, and a short recall check at the end.
+- `[NEW]` offline pack API: authenticated JSON manifest of episodes, audio URLs, quiz items
+  and concepts; review-log upload endpoint for sync.
+- `[MODIFY]` Drizzle schema: `concepts`, `quiz_items`, `review_logs`.
+
+### iOS app (extends the librocast app of [plan 006](./006-iphone-app.md))
+
+- Download the pack while online; play episodes offline with background audio and lock-screen
+  controls.
+- Daily quiz: pre-rendered question audio; the answer is spoken (SpeechTranscriber,
+  on-device) and graded against the reference answer by Foundation Models, or the listener
+  answers in their head, hears the answer and self-grades. The grade becomes an FSRS rating
+  per concept (swift-fsrs).
+- Local recommendation: next item = due reviews first, then the next unheard episode, kept
+  short (one episode or a 5-minute quiz per session).
+- Voice notes: Action Button or a Control opens the app straight into recording, transcribed
+  on-device; lock-screen recording without unlocking is a stretch goal.
+- Streak with freeze/repair; no shaming when it breaks.
+- Sync review logs and notes when a connection appears.
+
+### Content before leaving
+
+- Generate and download enough material for three weeks (e.g. the rest of *El Príncipe* plus
+  one or two more books, with their quiz banks). Estimate cost first.
+
+### Distribution
+
+- Apple Developer Program membership; install a development build from Xcode plus a TestFlight
+  build (90 days) as backup. Not free provisioning: it expires after seven days. Turn off
+  "Offload Unused Apps".
+
+### Pre-trip checklist
+
+- Apple Intelligence on, device and Siri language matching (required by Foundation Models).
+- Spanish and English speech assets downloaded; Premium system voices installed.
+- Every episode, question audio and quiz pack downloaded; several days in airplane mode
+  without failures.
+
+## Phase 2 — after the trip
+
+- **Tutor call** (conversation mode) with ElevenLabs Agents (Swift SDK, Claude as LLM): recall
+  → explain why → apply → opinion, hints rather than answers, anchored to the book text;
+  weak concepts go to FSRS. Not while driving.
+- Prototype an on-device fallback (Foundation Models) to see if it is good enough offline.
+- **Review episodes** generated from concepts that keep failing.
+- **Daily briefing** from chosen sources with several viewpoints.
+- Attention-span progression: session length that grows with completion streaks.
+- Rename the project.
+
+## Out of scope
+
+Video of any kind, Android/desktop apps, sharing or social features, DRM removal.
+
+## Verification Plan
+
+### Automated tests
+
+- `npm run typecheck`, `npm run lint`, `npm run build`; `xcodebuild test` for the app's
+  scheduler and pack parsing.
+
+### Manual verification
+
+- Airplane mode for a full day: play, quiz, capture notes, restart the phone, no failures.
+- Back online: review logs and notes reach the server.
+
+## Open questions
+
+1. iPhone model and iOS version (Foundation Models needs iOS 26 on an Apple Intelligence
+   device: iPhone 15 Pro or later).
+2. Which books or topics for the three weeks, and the budget for generating them.
+3. Quiz answers: voice with automatic grading, or self-grading (simpler and fully offline)?
+4. New name for the project.
+
+## Documentation Compliance Checklist (Required)
+
+- [x] **Glossary:** learning-platform terms added to [terms.md](../glossary/terms.md).
+- [x] **Decisions (ADR):** [ADR 0010](../decisions/0010-native-app-for-learning.md)
+  (proposed), partially superseding [ADR 0002](../decisions/0002-self-hosted-no-native-apps.md).
+- [x] **Business Rules:** [vision](../business-rules/learning-platform-vision.md) recorded;
+  [overview](../business-rules/overview.md) rules unchanged and still apply.
+- [x] **Navigable links:** relative links to all related files.

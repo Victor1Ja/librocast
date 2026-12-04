@@ -1,7 +1,7 @@
 ---
 title: Market landscape — librocast
-last_reviewed: 2026-12-02
-description: What already exists (products, open-source projects) and what demand is visible for turning your own ebooks into a podcast, researched 2026-12-02.
+last_reviewed: 2026-12-04
+description: What already exists (products, open-source projects) and what demand is visible for turning your own ebooks into a podcast (2026-12-02) and for personal audio learning platforms (2026-12-04).
 topics: [business-rules, market, competitors, demand, research]
 ---
 
@@ -80,3 +80,38 @@ and self-hosters:
 
 The main thing that would make librocast unnecessary for the author: NotebookLM adding
 per-chapter series and a feed for your own files.
+
+## Learning platforms (researched 2026-12-04)
+
+Added for the [learning platform vision](./learning-platform-vision.md). Columns: voice tutor,
+quiz or spaced repetition (SRS), own content, offline, open source. *Unverified* marks
+vendor-only or single-source claims.
+
+| Product | Voice tutor | Quiz / SRS | Own content | Offline | Open | Note |
+|---|---|---|---|---|---|---|
+| [NotebookLM](https://support.google.com/notebooklm/answer/16212820) | Join the Audio Overview | Flashcards and quizzes, progress saved; **no SRS scheduling** | Yes | Audio downloads | No | Closest overall |
+| [Google Learn Your Way](https://research.google/blog/learn-your-way-reimagining-textbooks-with-generative-ai/) | No | Section quizzes | Google's textbooks only | No | No | Labs experiment |
+| [Oboe](https://techcrunch.com/2025/09/10/after-selling-to-spotify-anchors-co-founders-are-back-with-oboe-an-ai-powered-app-for-learning/) | No | Quizzes | *Unverified* | *Unverified* | No | AI courses with lecture and two-host audio |
+| [Huxe](https://techcrunch.com/2025/09/23/former-notebooklm-devs-new-app-huxe-taps-audio-to-help-you-with-news-and-research) | Interrupt and ask | No | Email, calendar, topics | *Unverified* | No | Personal daily audio briefing |
+| Snipd | Chat with episodes | Exports highlights | Podcasts only | Yes | No | Capture loop |
+| ChatGPT / Gemini / Claude | Voice modes | Quizzes in chat, no SRS | Uploads | No | No | General assistants |
+| Duolingo Max, Speak | Short calls | Yes | No | Partial | No | Languages only |
+| Anki, Audio Flash, Quizlar | No / partial | FSRS | Manual cards | Yes | Anki only | Screen-free review exists, but generates nothing |
+| Blinkist, Headway, Shortform, Imprint | No | Some quizzes | No | Some | No | Publisher summaries |
+
+Open source: [open-notebook](https://github.com/lfnovo/open-notebook) (self-hosted NotebookLM,
+podcasts, no SRS or voice chat), [podcastfy](https://github.com/souzatharsis/podcastfy),
+[audiobookshelf](https://github.com/advplyr/audiobookshelf) (GPL, iOS app with offline
+listening), FSRS libraries ([ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs),
+[swift-fsrs](https://github.com/open-spaced-repetition/swift-fsrs)), voice frameworks
+(pipecat, livekit agents). Audio + SRS projects are tiny or abandoned; the Obsidian plugin
+Talking Cards has a hands-free FSRS audio mode.
+
+People working on learning optimization: Andy Matuschak ("Why books don't work": lectures
+and podcasts give an illusion of understanding; fix it with recall prompts inside the medium,
+spaced over time), Michael Nielsen, Gwern, Justin Skycak (Math Academy), Scott Young. Anki
+users ask for hands-free review graded by voice; without a grade, FSRS gets no signal.
+
+**Gap:** nothing found closes the loop of own books → lesson episode → voice recall graded by
+AI → FSRS-scheduled quizzes and review episodes → offline on iPhone → self-hosted. Review
+episodes generated from due items and voice-graded recall on walks look unoccupied.
