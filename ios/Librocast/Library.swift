@@ -8,6 +8,8 @@ final class Library: ObservableObject {
     @Published private(set) var covers: [String: UIImage] = [:]
     @Published private(set) var error: String?
     @Published private(set) var loaded = false
+    /// Next episode of each book, in the order the server's adaptive policy scores them.
+    @Published private(set) var suggestionIDs: [String] = []
     private var tints: [String: Color] = [:]
 
     func load(_ credentials: Credentials) async {
@@ -28,6 +30,7 @@ final class Library: ObservableObject {
             }
             shows = loadedShows
             error = nil
+            await loadSuggestions(credentials)
             for show in loadedShows where covers[show.id] == nil {
                 if let art = show.artworkURL,
                    let data = await FeedClient.artwork(url: art, username: user, password: pass),
@@ -39,6 +42,30 @@ final class Library: ObservableObject {
             self.error = error.localizedDescription
         }
         loaded = true
+    }
+
+    func loadSuggestions(_ credentials: Credentials) async {
+        guard let server = credentials.server else { return }
+        var request = URLRequest(url: server.appending(path: "api/app/home"))
+        request.setValue(FeedClient.basicAuth(username: credentials.username, password: credentials.password), forHTTPHeaderField: "Authorization")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        struct Home: Decodable { let suggestions: [String] }
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let home = try? JSONDecoder().decode(Home.self, from: data) else { return }
+        suggestionIDs = home.suggestions.map { "librocast-\($0)" }
+    }
+
+    /// Suggestions not yet finished on this phone (the server may not have heard about it yet).
+    var suggestions: [Track] {
+        tracks(ids: suggestionIDs).filter { !Progress.isFinished($0.episode) }
+    }
+
+    /// The book's episodes from `track` on, so a suggestion plays on through its book.
+    func continuation(from track: Track) -> (tracks: [Track], start: Int)? {
+        guard let show = shows.first(where: { $0.episodes.contains { $0.id == track.id } }),
+              let i = show.episodes.firstIndex(where: { $0.id == track.id }) else { return nil }
+        return (tracks(of: show), i)
     }
 
     func show(id: String) -> Show? { shows.first { $0.id == id } }

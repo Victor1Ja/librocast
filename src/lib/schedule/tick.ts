@@ -169,19 +169,13 @@ async function calendarPlan(userId: string, s: Settings, now: Date, entries: Awa
   return { planned: plan(entries, picks, slot, () => null), note: `Scheduled ${picks.length} for ${slot.toISOString()}.` };
 }
 
-async function adaptivePlan(userId: string, s: Settings, now: Date, entries: Awaited<ReturnType<typeof rotation>>) {
+/** Per-book engagement: released episodes, how many were heard, last listening, last scheduled. */
+async function engagement(userId: string, list: { bookId: string; priority: number }[], now: Date) {
+  if (list.length === 0) return [];
   const db = getDb();
-  const since = new Date(now.getTime() - 28 * DAY);
-  const events = await db
-    .select({ episodeId: listeningEvents.episodeId, kind: listeningEvents.kind, positionS: listeningEvents.positionS, occurredAt: listeningEvents.occurredAt })
-    .from(listeningEvents)
-    .where(and(eq(listeningEvents.userId, userId), gte(listeningEvents.occurredAt, since)));
-  const profile = buildProfile(events, now, s.timeZone);
-
-  // Per-book engagement over the same four weeks.
-  const bookIds = entries.map((e) => e.book.id);
+  const bookIds = list.map((b) => b.bookId);
   const released = await db
-    .select({ bookId: chapters.bookId, episodeId: episodes.id, completedAt: episodeProgress.completedAt })
+    .select({ bookId: chapters.bookId, completedAt: episodeProgress.completedAt })
     .from(chapters)
     .innerJoin(episodes, eq(episodes.id, chapters.feedEpisodeId))
     .leftJoin(episodeProgress, and(eq(episodeProgress.episodeId, episodes.id), eq(episodeProgress.userId, userId)))
@@ -191,7 +185,7 @@ async function adaptivePlan(userId: string, s: Settings, now: Date, entries: Awa
     .from(listeningEvents)
     .innerJoin(episodes, eq(episodes.id, listeningEvents.episodeId))
     .innerJoin(chapters, eq(chapters.id, episodes.chapterId))
-    .where(and(eq(listeningEvents.userId, userId), inArray(chapters.bookId, bookIds)))
+    .where(and(eq(listeningEvents.userId, userId), eq(listeningEvents.source, "player"), inArray(chapters.bookId, bookIds)))
     .groupBy(chapters.bookId);
   const [latest] = await db
     .select({ bookId: chapters.bookId })
@@ -199,20 +193,69 @@ async function adaptivePlan(userId: string, s: Settings, now: Date, entries: Awa
     .where(and(inArray(chapters.bookId, bookIds), isNotNull(chapters.releaseAt)))
     .orderBy(desc(chapters.releaseAt))
     .limit(1);
+  return list.map((b) => {
+    const mine = released.filter((r) => r.bookId === b.bookId);
+    return {
+      bookId: b.bookId,
+      priority: b.priority,
+      released: mine.length,
+      heard: mine.filter((r) => r.completedAt).length,
+      unheardWaiting: mine.filter((r) => !r.completedAt).length,
+      lastListenedAt: lastListen.find((l) => l.bookId === b.bookId)?.at ?? null,
+      lastScheduled: latest?.bookId === b.bookId,
+    };
+  });
+}
+
+/**
+ * What the app suggests next: the first unheard released episode of each book, books in the
+ * order the adaptive policy scores them (books in rotation first, then the rest).
+ */
+export async function suggestions(userId: string, now = new Date()) {
+  const db = getDb();
+  const rotationRows = await db
+    .select({ bookId: queueBooks.bookId, priority: queueBooks.priority })
+    .from(queueBooks)
+    .where(and(eq(queueBooks.userId, userId), eq(queueBooks.active, true)));
+  const all = await db.select({ id: books.id }).from(books).where(eq(books.userId, userId));
+  const list = [
+    ...rotationRows,
+    ...all.filter((b) => !rotationRows.some((r) => r.bookId === b.id)).map((b, i) => ({ bookId: b.id, priority: 100 + i })),
+  ];
+  const next = await db
+    .select({ bookId: chapters.bookId, episodeId: episodes.id, index: chapters.index })
+    .from(chapters)
+    .innerJoin(books, eq(books.id, chapters.bookId))
+    .innerJoin(episodes, eq(episodes.id, chapters.feedEpisodeId))
+    .leftJoin(episodeProgress, and(eq(episodeProgress.episodeId, episodes.id), eq(episodeProgress.userId, userId)))
+    .where(and(eq(books.userId, userId), lte(episodes.publishedAt, now), isNull(episodeProgress.completedAt)))
+    .orderBy(asc(chapters.index));
+  const firstUnheard = new Map<string, string>();
+  for (const n of next) if (!firstUnheard.has(n.bookId)) firstUnheard.set(n.bookId, n.episodeId);
   const scored = scoreBooks(
-    entries.map((e) => {
-      const mine = released.filter((r) => r.bookId === e.book.id);
-      return {
-        bookId: e.book.id,
-        priority: e.priority,
-        released: mine.length,
-        heard: mine.filter((r) => r.completedAt).length,
-        unheardWaiting: mine.filter((r) => !r.completedAt).length,
-        lastListenedAt: lastListen.find((l) => l.bookId === e.book.id)?.at ?? null,
-        lastScheduled: latest?.bookId === e.book.id,
-        hasNextChapter: e.next.length > 0,
-      };
-    }),
+    (await engagement(userId, list, now)).map((b) => ({ ...b, hasNextChapter: firstUnheard.has(b.bookId) })),
+    now,
+  );
+  return {
+    episodeIds: scored.map((b) => firstUnheard.get(b.bookId)).filter((id): id is string => Boolean(id)),
+    flaggedBookIds: scored.filter((b) => b.abandoned).map((b) => b.bookId),
+  };
+}
+
+async function adaptivePlan(userId: string, s: Settings, now: Date, entries: Awaited<ReturnType<typeof rotation>>) {
+  const db = getDb();
+  const since = new Date(now.getTime() - 28 * DAY);
+  const events = await db
+    .select({ episodeId: listeningEvents.episodeId, kind: listeningEvents.kind, positionS: listeningEvents.positionS, occurredAt: listeningEvents.occurredAt })
+    .from(listeningEvents)
+    .where(and(eq(listeningEvents.userId, userId), gte(listeningEvents.occurredAt, since)));
+  const profile = buildProfile(events, now, s.timeZone);
+
+  const scored = scoreBooks(
+    (await engagement(userId, entries.map((e) => ({ bookId: e.book.id, priority: e.priority })), now)).map((b) => ({
+      ...b,
+      hasNextChapter: (entries.find((e) => e.book.id === b.bookId)?.next.length ?? 0) > 0,
+    })),
     now,
   );
   const flagged = scored.filter((b) => b.abandoned).map((b) => entries.find((e) => e.book.id === b.bookId)?.book.title);

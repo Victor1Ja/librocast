@@ -16,6 +16,7 @@ struct ContentView: View {
     @EnvironmentObject private var player: Player
     @EnvironmentObject private var likes: Likes
     @EnvironmentObject private var sync: Sync
+    @EnvironmentObject private var downloads: Downloads
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -47,6 +48,20 @@ struct ContentView: View {
         player.onEvent = { [weak sync] episode, kind, position in sync?.record(episode, kind: kind, position: position) }
         likes.onChange = { [weak sync] id, liked in sync?.like(id, liked) }
         sync.adoptLocalLikes(likes.ids)
+        player.localFile = { [weak downloads] episode in downloads?.localURL(episode) }
+        downloads.onSaved = { [weak sync] episode in sync?.record(episode, kind: "downloaded", position: 0) }
+        player.onQueueEnd = { [weak library, weak player, credentials] in
+            guard Autoplay.enabled else { return }
+            Task { @MainActor in
+                await library?.loadSuggestions(credentials)
+                guard let library, let player else { return }
+                // Carries on with the best-scored book not just played, through the rest of that book.
+                let played = Set(player.queue.map(\.id))
+                guard let next = library.suggestions.first(where: { !played.contains($0.id) }),
+                      let rest = library.continuation(from: next) else { return }
+                player.append(Array(rest.tracks[rest.start...]))
+            }
+        }
     }
 }
 
@@ -189,6 +204,14 @@ struct HomeView: View {
                     if !started.isEmpty {
                         section("Seguir escuchando") {
                             ForEach(started.prefix(10)) { track in
+                                ContinueCard(track: track) { resume(track) }
+                            }
+                        }
+                    }
+                    let suggested = library.suggestions
+                    if !suggested.isEmpty {
+                        section("Para ti") {
+                            ForEach(suggested.prefix(10)) { track in
                                 ContinueCard(track: track) { resume(track) }
                             }
                         }
@@ -361,6 +384,7 @@ struct BookView: View {
                         Text("Audiolibro · \(show.episodes.count) episodios · \(totalMinutes) min")
                             .font(.caption).foregroundStyle(.secondary)
                         Spacer()
+                        DownloadBookButton(episodes: show.episodes)
                         PlayButton(isPlaying: isThisShowCurrent && player.isPlaying) {
                             if isThisShowCurrent { player.togglePlayPause() } else { player.play(library.tracks(of: show), from: resumeIndex) }
                         }
@@ -516,6 +540,7 @@ struct EpisodeRow: View {
                 .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
+            DownloadButton(episode: track.episode)
             LikeButton(id: track.id)
         }
         .padding(.vertical, 10)
@@ -662,13 +687,31 @@ struct NowPlayingView: View {
 
 // MARK: Settings
 
+enum Autoplay {
+    static var enabled: Bool { UserDefaults.standard.object(forKey: "autoplay") as? Bool ?? true }
+}
+
 struct SettingsView: View {
     @EnvironmentObject private var credentials: Credentials
+    @EnvironmentObject private var downloads: Downloads
     @Environment(\.dismiss) private var dismiss
+    @AppStorage("autoplay") private var autoplay = true
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    Toggle("Reproducción automática", isOn: $autoplay)
+                } footer: {
+                    Text("Al terminar la cola, sigue con el episodio sugerido de otro libro.")
+                }
+                Section("Descargas") {
+                    LabeledContent("Episodios", value: "\(downloads.saved.count)")
+                    LabeledContent("Espacio", value: ByteCountFormatter.string(fromByteCount: downloads.bytesUsed, countStyle: .file))
+                    if !downloads.saved.isEmpty {
+                        Button("Borrar descargas", role: .destructive) { downloads.removeAll() }
+                    }
+                }
                 Section("Servidor") {
                     Text(credentials.server?.host() ?? "—").foregroundStyle(.secondary)
                 }
@@ -687,6 +730,55 @@ struct SettingsView: View {
                 ToolbarItem(placement: .confirmationAction) { Button("Listo") { dismiss() } }
             }
         }
+    }
+}
+
+// MARK: Downloads
+
+struct DownloadButton: View {
+    @EnvironmentObject private var downloads: Downloads
+    let episode: Episode
+
+    var body: some View {
+        Group {
+            if let fraction = downloads.progress[episode.id] {
+                ProgressView(value: fraction)
+                    .progressViewStyle(.circular)
+                    .tint(Color.librocast)
+                    .scaleEffect(0.7)
+            } else if downloads.isSaved(episode) {
+                Menu {
+                    Button("Borrar descarga", role: .destructive) { downloads.remove(episode) }
+                } label: {
+                    Image(systemName: "arrow.down.circle.fill").foregroundStyle(Color.librocast)
+                }
+            } else {
+                Button { downloads.download([episode]) } label: {
+                    Image(systemName: "arrow.down.circle").foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Descargar")
+            }
+        }
+        .font(.title3)
+        .frame(width: 32, height: 36)
+    }
+}
+
+struct DownloadBookButton: View {
+    @EnvironmentObject private var downloads: Downloads
+    let episodes: [Episode]
+
+    var body: some View {
+        let missing = episodes.filter { !downloads.isSaved($0) }
+        Button { downloads.download(missing) } label: {
+            Image(systemName: missing.isEmpty ? "arrow.down.circle.fill" : "arrow.down.circle")
+                .font(.title)
+                .foregroundStyle(missing.isEmpty ? Color.librocast : .secondary)
+        }
+        .buttonStyle(.plain)
+        .disabled(missing.isEmpty)
+        .accessibilityLabel(missing.isEmpty ? "Libro descargado" : "Descargar libro")
     }
 }
 

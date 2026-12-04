@@ -7,6 +7,7 @@ struct LibrocastApp: App {
     @StateObject private var library = Library()
     @StateObject private var likes = Likes()
     @StateObject private var sync = Sync()
+    @StateObject private var downloads = Downloads()
 
     var body: some Scene {
         WindowGroup {
@@ -16,6 +17,7 @@ struct LibrocastApp: App {
                 .environmentObject(library)
                 .environmentObject(likes)
                 .environmentObject(sync)
+                .environmentObject(downloads)
                 .preferredColorScheme(.dark)
                 .tint(.librocast)
         }
