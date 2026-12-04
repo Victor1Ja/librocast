@@ -56,10 +56,12 @@ export async function recordEvents(
     .onConflictDoNothing()
     .returning({ episodeId: listeningEvents.episodeId, kind: listeningEvents.kind, positionS: listeningEvents.positionS, occurredAt: listeningEvents.occurredAt });
 
-  // Only the newest event per episode moves the bookmark; "downloaded" says nothing about position.
+  // Audio requests are hints only, and "started"/"downloaded" can fire before the player has
+  // seeked to the bookmark; only the newest position-bearing event moves it.
+  if (source === "audio_request") return inserted.length;
   const latest = new Map<string, (typeof inserted)[number]>();
   for (const e of inserted) {
-    if (e.kind === "downloaded") continue;
+    if (e.kind === "downloaded" || e.kind === "started") continue;
     const seen = latest.get(e.episodeId);
     if (!seen || e.occurredAt > seen.occurredAt) latest.set(e.episodeId, e);
   }

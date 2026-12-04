@@ -128,6 +128,8 @@ export const chapters = pgTable(
     releaseAt: timestamp("release_at", { withTimezone: true }),
     // Front matter, index and the like: never scheduled.
     skipped: boolean("skipped").notNull().default(false),
+    // Dialogue length chosen by the adaptive queue; null uses the chapter's default.
+    targetChars: integer("target_chars"),
   },
   (t) => [uniqueIndex("chapters_book_index_idx").on(t.bookId, t.index)],
 );
@@ -198,6 +200,9 @@ export const listeningSettings = pgTable("listening_settings", {
   episodesPerRelease: integer("episodes_per_release").notNull().default(2),
   waitingCap: integer("waiting_cap").notNull().default(6),
   paused: boolean("paused").notNull().default(false),
+  // What the last tick decided and why, shown on the queue page.
+  scheduleNote: text("schedule_note"),
+  lastTickAt: timestamp("last_tick_at", { withTimezone: true }),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 

@@ -3,8 +3,9 @@ import { migrate } from "drizzle-orm/node-postgres/migrator";
 import { PgBoss } from "pg-boss";
 import { Pool } from "pg";
 import { env } from "../src/lib/env";
-import { GENERATE_OPTIONS, type GenerateJob, INGEST_OPTIONS, type IngestJob, QUEUES } from "../src/lib/jobs/queue";
+import { GENERATE_OPTIONS, type GenerateJob, INGEST_OPTIONS, type IngestJob, QUEUES, TICK_OPTIONS } from "../src/lib/jobs/queue";
 import { generateChapter, ingestBook } from "../src/lib/pipeline/jobs";
+import { runTick } from "../src/lib/schedule/tick";
 
 async function main() {
   const { DATABASE_URL, WORKER_CONCURRENCY } = env();
@@ -21,6 +22,9 @@ async function main() {
 
   await boss.createQueue(QUEUES.ingest, INGEST_OPTIONS);
   await boss.createQueue(QUEUES.generate, GENERATE_OPTIONS);
+  await boss.createQueue(QUEUES.tick, TICK_OPTIONS);
+  // The release schedule (plan 005): calendar for podcast apps, adaptive queue for the iPhone app.
+  await boss.schedule(QUEUES.tick, "*/15 * * * *", null, TICK_OPTIONS);
 
   await boss.work<IngestJob>(QUEUES.ingest, async ([job]) => {
     console.log(`ingest ${job.data.bookId}`);
@@ -30,6 +34,13 @@ async function main() {
     console.log(`generate chapter ${job.data.chapterId}`);
     await generateChapter(job.data.chapterId);
     console.log(`chapter ${job.data.chapterId} published`);
+  });
+  await boss.work(QUEUES.tick, async () => {
+    const queued = await runTick();
+    if (queued.length > 0) {
+      console.log(`schedule queued ${queued.length} chapters`);
+      await boss.insert(QUEUES.generate, queued.map((chapterId) => ({ data: { chapterId } satisfies GenerateJob, ...GENERATE_OPTIONS })));
+    }
   });
   console.log("worker ready");
 

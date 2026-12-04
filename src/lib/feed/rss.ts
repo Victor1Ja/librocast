@@ -1,3 +1,6 @@
+/** Combined feed of every book in rotation, so a podcast app can show a single show. */
+export const QUEUE_FEED_SLUG = "my-queue";
+
 export interface FeedBook {
   title: string;
   author: string | null;

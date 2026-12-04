@@ -2,14 +2,14 @@ import { and, asc, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
-import { books, chapters, episodes } from "@/lib/db/schema";
+import { books, chapters, episodeProgress, episodes, queueBooks } from "@/lib/db/schema";
 import { env } from "@/lib/env";
 import { estimateBookSetup, estimateChapter } from "@/lib/pipeline/estimate";
 import { parseStyle } from "@/lib/providers/llm";
 import { keys } from "@/lib/storage/keys";
 import { exists } from "@/lib/storage/s3";
 import { Cover, StatusBadge } from "../../ui";
-import { AutoRefresh, type ChapterItem, ChapterTable, DeleteBook, FeedBox } from "./client";
+import { AutoRefresh, BookAudio, type ChapterItem, ChapterTable, DeleteBook, FeedBox, QueueButton } from "./client";
 
 const WORKING = ["queued", "scripting", "synthesizing", "assembling"];
 
@@ -31,11 +31,28 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
     .where(eq(chapters.bookId, book.id))
     .orderBy(asc(chapters.index), asc(episodes.version));
 
+  const heard = new Set(
+    (
+      await db
+        .select({ episodeId: episodeProgress.episodeId, completedAt: episodeProgress.completedAt })
+        .from(episodeProgress)
+        .innerJoin(episodes, eq(episodes.id, episodeProgress.episodeId))
+        .innerJoin(chapters, eq(chapters.id, episodes.chapterId))
+        .where(and(eq(episodeProgress.userId, user.id), eq(chapters.bookId, book.id)))
+    )
+      .filter((p) => p.completedAt)
+      .map((p) => p.episodeId),
+  );
+  const [inQueue] = await db
+    .select({ active: queueBooks.active })
+    .from(queueBooks)
+    .where(and(eq(queueBooks.userId, user.id), eq(queueBooks.bookId, book.id)));
+
   const { LLM_MODEL, ELEVENLABS_USD_PER_1K_CREDITS, LIBROCAST_BASE_URL } = env();
   const style = parseStyle(book.style);
   const setup = estimateBookSetup(LLM_MODEL, ELEVENLABS_USD_PER_1K_CREDITS, {
     style: style !== null,
-    theme: await exists(keys.theme(book.id)),
+    theme: !book.musicEnabled || (await exists(keys.theme(book.id))),
   });
   const byChapter = new Map<string, ChapterItem>();
   for (const { chapter, episode } of rows) {
@@ -44,10 +61,13 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
       index: chapter.index,
       title: chapter.title,
       words: Math.round(chapter.charCount / 6),
-      usd: estimateChapter(chapter.charCount, LLM_MODEL, ELEVENLABS_USD_PER_1K_CREDITS, style?.max_sound_effects).usd,
+      usd: estimateChapter(chapter.charCount, LLM_MODEL, ELEVENLABS_USD_PER_1K_CREDITS, book.sfxEnabled ? style?.max_sound_effects : 0).usd,
       status: chapter.status,
       error: chapter.error,
       feedEpisodeId: chapter.feedEpisodeId,
+      heard: chapter.feedEpisodeId ? heard.has(chapter.feedEpisodeId) : false,
+      releaseAt: chapter.releaseAt && chapter.releaseAt > new Date() ? chapter.releaseAt.toISOString() : null,
+      skipped: chapter.skipped,
       episodes: [],
     };
     if (episode) item.episodes.push({ id: episode.id, version: episode.version, durationS: episode.durationS });
@@ -72,6 +92,10 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
             <span>
               Feed: {published} {published === 1 ? "episode" : "episodes"}
             </span>
+          </div>
+          <div className="row">
+            <QueueButton bookId={book.id} inQueue={Boolean(inQueue)} />
+            <BookAudio bookId={book.id} music={book.musicEnabled} sfx={book.sfxEnabled} />
           </div>
         </div>
       </div>

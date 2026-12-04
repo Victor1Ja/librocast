@@ -197,7 +197,9 @@ export async function generateChapter(chapterId: string): Promise<void> {
     } else {
       const text = await getText(chapter.textKey);
       if (!text) throw new Error("Chapter text is missing from storage.");
-      const style = await ensureBookStyle(book);
+      const analysed = await ensureBookStyle(book);
+      // With effects switched off the script gets no cues at all, not cues that are then dropped.
+      const style = analysed && !book.sfxEnabled ? { ...analysed, max_sound_effects: 0 } : analysed;
       const result = await writeDialogue({
         bookTitle: book.title,
         bookAuthor: book.author,
@@ -206,7 +208,8 @@ export async function generateChapter(chapterId: string): Promise<void> {
         language: languageName(book.language),
         hostA: profile.hostAName,
         hostB: profile.hostBName,
-        targetChars: targetDialogueChars(chapter.charCount),
+        // The adaptive queue may ask for a shorter episode, closer to a usual listening session.
+        targetChars: chapter.targetChars ?? targetDialogueChars(chapter.charCount),
         style,
       });
       lines = result.lines;
@@ -239,7 +242,7 @@ export async function generateChapter(chapterId: string): Promise<void> {
     // Read again: the style may have been analysed after `book` was loaded.
     const style = parseStyle((await db.select({ style: books.style }).from(books).where(eq(books.id, book.id)))[0]?.style);
     // The prompt asks for the book's cap; this keeps a model that overshoots from costing more.
-    let sfxLeft = style?.max_sound_effects ?? MAX_SFX_PER_EPISODE;
+    let sfxLeft = book.sfxEnabled ? (style?.max_sound_effects ?? MAX_SFX_PER_EPISODE) : 0;
     for (const l of lines) {
       if (l.speaker === "sfx") {
         if (sfxLeft > 0 && l.text.trim()) runs.push({ kind: "sfx", description: l.text.trim() });
@@ -305,7 +308,7 @@ export async function generateChapter(chapterId: string): Promise<void> {
     await setChapter(chapterId, { status: "assembling" });
     const coverType = book.coverKey?.endsWith(".png") ? "image/png" : "image/jpeg";
     const coverData = book.coverKey ? await getBytes(book.coverKey) : null;
-    const theme = style ? await ensureBookTheme(book, style) : null;
+    const theme = style && book.musicEnabled ? await ensureBookTheme(book, style) : null;
     const episode = await assembleEpisode(
       segments,
       { title: chapter.title, album: book.title, artist: book.author, track: chapter.index },
@@ -324,7 +327,8 @@ export async function generateChapter(chapterId: string): Promise<void> {
       bytes: episode.data.byteLength,
       promptVersion: PROMPT_VERSION,
       description: showNotes,
-      publishedAt: new Date(),
+      // Scheduled chapters stay hidden until their release; late ones come out as soon as they are ready.
+      publishedAt: chapter.releaseAt && chapter.releaseAt > new Date() ? chapter.releaseAt : new Date(),
     };
     const [saved] = await db
       .insert(episodes)

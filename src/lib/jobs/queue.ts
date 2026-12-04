@@ -4,6 +4,7 @@ import { env } from "@/lib/env";
 export const QUEUES = {
   ingest: "book.ingest",
   generate: "chapter.generate",
+  tick: "queue.tick",
 } as const;
 
 export type IngestJob = { bookId: string };
@@ -12,6 +13,8 @@ export type GenerateJob = { chapterId: string };
 // Scripting plus synthesis of a long chapter can take well over pg-boss's 15-minute default.
 export const GENERATE_OPTIONS = { retryLimit: 2, retryDelay: 60, retryBackoff: true, expireInSeconds: 3600 };
 export const INGEST_OPTIONS = { retryLimit: 1, retryDelay: 30, expireInSeconds: 900 };
+// A missed tick is simply covered by the next one, 15 minutes later.
+export const TICK_OPTIONS = { retryLimit: 0, expireInSeconds: 600 };
 
 const globalForBoss = globalThis as unknown as { librocastBoss?: Promise<PgBoss> };
 

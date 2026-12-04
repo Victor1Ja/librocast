@@ -1,4 +1,4 @@
-import { count, desc, eq, max } from "drizzle-orm";
+import { and, count, desc, eq, lte, max } from "drizzle-orm";
 import { authenticateFeed } from "@/lib/auth/feed";
 import { getDb } from "@/lib/db/client";
 import { books, chapters, episodes } from "@/lib/db/schema";
@@ -23,7 +23,8 @@ export async function GET(request: Request) {
     .from(books)
     .innerJoin(chapters, eq(chapters.bookId, books.id))
     .innerJoin(episodes, eq(episodes.id, chapters.feedEpisodeId))
-    .where(eq(books.userId, auth.userId))
+    // Scheduled episodes count only once released.
+    .where(and(eq(books.userId, auth.userId), lte(episodes.publishedAt, new Date())))
     .groupBy(books.id)
     .orderBy(desc(max(episodes.publishedAt)));
 

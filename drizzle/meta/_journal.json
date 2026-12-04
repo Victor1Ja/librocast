@@ -43,6 +43,13 @@
       "when": 1796410545078,
       "tag": "0005_listening_schedule",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796410788432,
+      "tag": "0006_schedule_notes",
+      "breakpoints": true
     }
   ]
 }

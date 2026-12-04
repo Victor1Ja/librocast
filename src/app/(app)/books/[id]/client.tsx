@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { chooseFeedVersion, deleteBook, generateEpisodes, newVersion, retryChapter } from "../../../actions";
+import { addToQueue, markListened, removeFromQueue, setBookAudio, toggleSkip } from "../../../queue-actions";
+import { CopyField } from "../../queue/client";
 import { minutes, StatusBadge, usd } from "../../ui";
 
 export function AutoRefresh({ active }: { active: boolean }) {
@@ -25,6 +27,11 @@ export interface ChapterItem {
   status: string;
   error: string | null;
   feedEpisodeId: string | null;
+  /** The feed episode counts as heard (player at 95%, or marked on the web). */
+  heard: boolean;
+  /** Future release time set by the schedule, ISO. */
+  releaseAt: string | null;
+  skipped: boolean;
   episodes: { id: string; version: number; durationS: number }[];
 }
 
@@ -64,7 +71,8 @@ export function ChapterTable({
       }}
       onSubmit={(e) => {
         const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
-        if (submitter?.name === "feedChoice") return;
+        // Choosing a version, marking as listened and skipping cost nothing, so no confirmation.
+        if (submitter && ["feedChoice", "listenedChoice", "skipChoice"].includes(submitter.name)) return;
         if (submitter?.name === "chapterId") {
           // Only "New version" (shown on published chapters) spends money again; Retry resumes a failed run.
           const chapter = chapters.find((c) => c.id === submitter.value);
@@ -138,11 +146,37 @@ export function ChapterTable({
                           ))}
                       </div>
                     ))}
-                    {c.status === "published" && (
-                      <button className="btn-link small" name="chapterId" value={c.id} formAction={newVersion}>
-                        New version
-                      </button>
-                    )}
+                    <div className="row small" style={{ marginTop: 4 }}>
+                      {c.releaseAt && (
+                        <span className="badge badge-info">
+                          Scheduled for {new Date(c.releaseAt).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" })}
+                        </span>
+                      )}
+                      {c.feedEpisodeId && !c.releaseAt && (
+                        <>
+                          {c.heard && <span className="badge badge-ok">Heard</span>}
+                          <button
+                            className="btn-link small"
+                            name="listenedChoice"
+                            value={`${c.feedEpisodeId}:${c.heard ? "0" : "1"}`}
+                            formAction={markListened}
+                          >
+                            {c.heard ? "Mark as unheard" : "Mark as listened"}
+                          </button>
+                        </>
+                      )}
+                      {c.status === "published" && (
+                        <button className="btn-link small" name="chapterId" value={c.id} formAction={newVersion}>
+                          New version
+                        </button>
+                      )}
+                      {!c.feedEpisodeId && SELECTABLE.includes(c.status) && (
+                        <button className="btn-link small" name="skipChoice" value={c.id} formAction={toggleSkip}>
+                          {c.skipped ? "Include in schedule" : "Skip in schedule"}
+                        </button>
+                      )}
+                      {c.skipped && <span className="badge badge-neutral">Skipped</span>}
+                    </div>
                     {c.status === "failed" && c.error && (
                       <div className="row" style={{ marginTop: 4 }}>
                         <span className="error-line">{c.error.slice(0, 200)}</span>
@@ -192,26 +226,6 @@ export function ChapterTable({
   );
 }
 
-function CopyField({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <div className="copy-field">
-      <input type="text" readOnly value={value} aria-label={label} onFocus={(e) => e.target.select()} />
-      <button
-        type="button"
-        className="btn"
-        onClick={async () => {
-          await navigator.clipboard.writeText(value);
-          setCopied(true);
-          setTimeout(() => setCopied(false), 2000);
-        }}
-      >
-        {copied ? "Copied" : "Copy"}
-      </button>
-    </div>
-  );
-}
-
 export function FeedBox({ feedUrl }: { feedUrl: string }) {
   return (
     <aside className="card stack">
@@ -257,6 +271,32 @@ export function DeleteBook({ bookId }: { bookId: string }) {
     >
       <input type="hidden" name="bookId" value={bookId} />
       <button className="btn btn-danger small">Delete book</button>
+    </form>
+  );
+}
+
+export function QueueButton({ bookId, inQueue }: { bookId: string; inQueue: boolean }) {
+  return (
+    <form action={inQueue ? removeFromQueue : addToQueue}>
+      <input type="hidden" name="bookId" value={bookId} />
+      <button className={inQueue ? "btn" : "btn btn-primary"}>{inQueue ? "In my queue ✓ (remove)" : "Add to my queue"}</button>
+    </form>
+  );
+}
+
+/** Music and effects switches; off gives a plain audiobook feel for the next episodes. */
+export function BookAudio({ bookId, music, sfx }: { bookId: string; music: boolean; sfx: boolean }) {
+  return (
+    <form action={setBookAudio} className="row small">
+      <input type="hidden" name="bookId" value={bookId} />
+      <label className="row" style={{ gap: 4 }}>
+        <input type="checkbox" name="music" defaultChecked={music} onChange={(e) => e.currentTarget.form?.requestSubmit()} />
+        Theme music
+      </label>
+      <label className="row" style={{ gap: 4 }}>
+        <input type="checkbox" name="sfx" defaultChecked={sfx} onChange={(e) => e.currentTarget.form?.requestSubmit()} />
+        Sound effects
+      </label>
     </form>
   );
 }
