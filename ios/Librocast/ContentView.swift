@@ -79,12 +79,16 @@ private struct Routes: ViewModifier {
     func body(content: Content) -> some View {
         content
             .navigationDestination(for: Route.self) { route in
-                switch route {
-                case .book(let id):
-                    if let show = library.show(id: id) { BookView(show: show) }
-                case .liked:
-                    LikedView()
+                Group {
+                    switch route {
+                    case .book(let id):
+                        if let show = library.show(id: id) { BookView(show: show) }
+                    case .liked:
+                        LikedView()
+                    }
                 }
+                // Pushed pages need the mini player too; the root's inset does not reach them.
+                .safeAreaInset(edge: .bottom) { if player.current != nil { MiniPlayer() } }
             }
             .toolbarBackground(.hidden, for: .navigationBar)
             .safeAreaInset(edge: .bottom) { if player.current != nil { MiniPlayer() } }

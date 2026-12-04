@@ -126,6 +126,8 @@ export async function setBookAudio(form: FormData): Promise<void> {
 /** Asks the worker to design voices for this book from its style (ElevenLabs Voice Design). */
 export async function designVoices(form: FormData): Promise<void> {
   const { book } = await ownBook(String(form.get("bookId")));
+  // A fresh design replaces both voices; the job keeps whichever already exist.
+  await getDb().update(books).set({ hostAVoice: null, hostBVoice: null }).where(eq(books.id, book.id));
   await enqueueVoices(book.id);
   revalidatePath(`/books/${book.id}`);
 }

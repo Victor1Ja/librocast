@@ -56,6 +56,9 @@ export default defineRailway(() => {
     env: {
       ...shared,
       RAILPACK_DEPLOY_APT_PACKAGES: "ffmpeg",
+      // After SIGTERM a deploy waits this long before SIGKILL, so a chapter being voiced can
+      // finish instead of being retried by the new deployment.
+      RAILWAY_DEPLOYMENT_DRAINING_SECONDS: "900",
       ANTHROPIC_API_KEY: preserve(),
       ELEVENLABS_API_KEY: preserve(),
     },

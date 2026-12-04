@@ -162,9 +162,15 @@ export async function designBookVoices(bookId: string): Promise<void> {
   if (!briefs) throw new Error("The style analysis did not describe the host voices.");
   // A seed from the book id keeps a retry from designing different voices.
   const seed = parseInt(book.id.replace(/-/g, "").slice(0, 8), 16);
-  const hostAVoice = await designVoice(`librocast · ${book.title.slice(0, 40)} · A`, briefs.host_a, seed);
-  const hostBVoice = await designVoice(`librocast · ${book.title.slice(0, 40)} · B`, briefs.host_b, seed + 1);
-  await db.update(books).set({ hostAVoice, hostBVoice }).where(eq(books.id, book.id));
+  // Each voice is saved as soon as it exists, so a retry after a restart does not create it twice.
+  if (!book.hostAVoice) {
+    const hostAVoice = await designVoice(`librocast · ${book.title.slice(0, 40)} · A`, briefs.host_a, seed);
+    await db.update(books).set({ hostAVoice }).where(eq(books.id, book.id));
+  }
+  if (!book.hostBVoice) {
+    const hostBVoice = await designVoice(`librocast · ${book.title.slice(0, 40)} · B`, briefs.host_b, seed + 1);
+    await db.update(books).set({ hostBVoice }).where(eq(books.id, book.id));
+  }
 }
 
 /** Composes the book's instrumental theme once; every episode of the book shares it. */

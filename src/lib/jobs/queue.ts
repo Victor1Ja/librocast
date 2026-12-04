@@ -12,9 +12,16 @@ export type IngestJob = { bookId: string };
 export type GenerateJob = { chapterId: string };
 export type VoicesJob = { bookId: string };
 
+/**
+ * A worker killed mid-job (a deploy, a crash) stops sending heartbeats, so pg-boss retries the
+ * job about a minute later instead of waiting for it to expire. Every step of a chapter is
+ * cached in the bucket, so a retry resumes where it stopped without paying again; the extra
+ * retries leave room for a few deploys during one chapter.
+ */
+const HEARTBEAT = { heartbeatSeconds: 60 };
 // Scripting plus synthesis of a long chapter can take well over pg-boss's 15-minute default.
-export const GENERATE_OPTIONS = { retryLimit: 2, retryDelay: 60, retryBackoff: true, expireInSeconds: 3600 };
-export const INGEST_OPTIONS = { retryLimit: 1, retryDelay: 30, expireInSeconds: 900 };
+export const GENERATE_OPTIONS = { retryLimit: 4, retryDelay: 30, retryBackoff: true, expireInSeconds: 3600, ...HEARTBEAT };
+export const INGEST_OPTIONS = { retryLimit: 2, retryDelay: 30, expireInSeconds: 900, ...HEARTBEAT };
 // A missed tick is simply covered by the next one, 15 minutes later.
 export const TICK_OPTIONS = { retryLimit: 0, expireInSeconds: 600 };
 
@@ -41,7 +48,7 @@ export async function enqueueIngest(bookId: string): Promise<void> {
   await (await producer()).send(QUEUES.ingest, { bookId } satisfies IngestJob, INGEST_OPTIONS);
 }
 
-export const VOICES_OPTIONS = { retryLimit: 1, retryDelay: 60, expireInSeconds: 600 };
+export const VOICES_OPTIONS = { retryLimit: 2, retryDelay: 60, expireInSeconds: 600, ...HEARTBEAT };
 
 export async function enqueueVoices(bookId: string): Promise<void> {
   await (await producer()).send(QUEUES.voices, { bookId } satisfies VoicesJob, VOICES_OPTIONS);
