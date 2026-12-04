@@ -1,9 +1,9 @@
 ---
 title: Plan 006 — librocast iPhone app
-last_reviewed: 2026-12-03
+last_reviewed: 2026-12-04
 description: Native SwiftUI player modelled on Spotify's listening experience — home with suggestions, autoplay of the next suggested episode, AirPods and lock-screen controls, offline downloads — reporting progress to the server for the adaptive queue.
 topics: [plans, ios, player, listening]
-status: proposed
+status: in-progress
 date: 2026-12-03
 author: agent
 ---
@@ -74,6 +74,28 @@ listening setting, queue of books, release gating, listening events, adaptive po
 - **Prerequisite**: Xcode is not installed on the author's Mac (only Command Line Tools); the
   author installs it from the App Store and signs in with their Apple ID (Settings →
   Accounts) for the personal team; Developer Mode on the iPhone.
+
+## Progress (2026-12-04)
+
+- **Phase 1 done in the simulator and installed on the author's iPhone 15 Pro** (personal team,
+  iOS 26.2). Playback, queue, lock-screen info and progress per episode work against the
+  production feed; locked-screen, AirPods and interruption checks on the device are pending.
+- **Phase 2 started**, smaller than the API above so the app works before plan 005:
+  - `POST /api/app/sign-in` (JSON `username`, `password`, `device`) checks the web account,
+    rate-limited like the web login, and returns a new **feed credential** labelled
+    "librocast app (device)". The app keeps only that credential, in the Keychain; the
+    account password is not stored. Revoking it in the web's Settings signs the app out.
+  - `GET /api/library` (device Basic auth) lists every book with an episode in its feed,
+    newest first, with its feed and cover URLs. The app reads the existing RSS feeds for the
+    episodes, so no `/api/app/books` yet. Not versioned under `/api/app/v1/` until the
+    home/events API lands.
+  - App: dark, Spotify-like layout in librocast's own amber (no Spotify branding). Tabs
+    **Inicio** (greeting, shortcut grid, "Seguir escuchando", "Tus libros") and **Me gusta**.
+    Book page, mini player and full-screen player. Queues can mix books (the liked list).
+  - **Me gusta** (liked episodes) is stored on the phone only for now; syncing it is part of
+    the events API.
+  - The server URL is baked in at build time from `ios/Config/Local.xcconfig` (ignored by git;
+    `Local.xcconfig.example` is committed) and can still be changed on the sign-in screen.
 
 ## Verification plan
 

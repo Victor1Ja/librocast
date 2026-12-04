@@ -27,3 +27,10 @@ coverage/
 *.db
 *.db-journal
 tmp-audio/
+
+# Xcode
+ios/build/
+xcuserdata/
+*.xcuserstate
+DerivedData/
+ios/Config/Local.xcconfig

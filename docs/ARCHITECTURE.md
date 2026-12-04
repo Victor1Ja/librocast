@@ -167,6 +167,10 @@ books/{bookId}/episodes/{n}.v{v}.mp3                   # version v > 1
   invalidates it. The redirect goes to a presigned S3 URL
   valid for a short time. S3 handles `Range` requests (seeking, resumable downloads) and the
   web process never streams audio.
+- **iPhone app** ([plan 006](../project-memory/plans/006-iphone-app.md)):
+  `POST /api/app/sign-in` exchanges the web username and password for a new feed credential
+  (rate-limited like the web login); `GET /api/library` lists the device's books (feed and
+  cover URLs, episode count, newest first) with the same Basic auth as the feeds.
 - **Auth:** both endpoints require HTTP Basic auth over HTTPS. Feed credentials are separate
   from the web login: random passwords, one per device, stored hashed, revocable in the UI.
   Failed attempts (feed, audio and web login) are rate-limited per client IP with lockout
@@ -250,7 +254,7 @@ Entries marked *(planned)* do not exist yet.
 
 ```
 src/
-  app/                 # Next.js App Router: UI pages, api/health; feeds/, audio/ (planned)
+  app/                 # Next.js App Router: UI pages, api/health, api/library, api/app/sign-in; feeds/, covers/, audio/
   lib/
     env.ts             # validated configuration (zod), parsed on first use
     db/                # Drizzle schema + client

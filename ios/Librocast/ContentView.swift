@@ -1,0 +1,677 @@
+import SwiftUI
+
+extension Color {
+    /// librocast's own accent: warm amber, so the app has its own identity.
+    static let librocast = Color(red: 0.98, green: 0.62, blue: 0.22)
+}
+
+enum Route: Hashable {
+    case book(String)
+    case liked
+}
+
+struct ContentView: View {
+    @EnvironmentObject private var credentials: Credentials
+    @EnvironmentObject private var library: Library
+
+    var body: some View {
+        Group {
+            if credentials.isComplete {
+                TabView {
+                    Tab("Inicio", systemImage: "house.fill") { NavigationStack { HomeView().withRoutes() } }
+                    Tab("Me gusta", systemImage: "heart.fill") { NavigationStack { LikedView().withRoutes() } }
+                }
+                .task(id: credentials.username) { await library.load(credentials) }
+            } else {
+                SignInView()
+            }
+        }
+        .background(Color.black)
+    }
+}
+
+private extension View {
+    func withRoutes() -> some View {
+        modifier(Routes())
+    }
+}
+
+/// Book and liked pages, the mini player and the dark wash shared by every tab.
+private struct Routes: ViewModifier {
+    @EnvironmentObject private var library: Library
+    @EnvironmentObject private var player: Player
+
+    func body(content: Content) -> some View {
+        content
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case .book(let id):
+                    if let show = library.show(id: id) { BookView(show: show) }
+                case .liked:
+                    LikedView()
+                }
+            }
+            .toolbarBackground(.hidden, for: .navigationBar)
+            .safeAreaInset(edge: .bottom) { if player.current != nil { MiniPlayer() } }
+    }
+}
+
+// MARK: Sign in
+
+struct SignInView: View {
+    @EnvironmentObject private var credentials: Credentials
+    @State private var account = ""
+    @State private var accountPassword = ""
+    @State private var error: String?
+    @State private var working = false
+    @State private var editingServer = Credentials.bundledServer.isEmpty
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                Image(systemName: "headphones").font(.system(size: 44)).foregroundStyle(Color.librocast)
+                Text("librocast").font(.largeTitle.bold())
+                Text("Inicia sesión con tu cuenta para escuchar todos tus libros.")
+                    .foregroundStyle(.secondary)
+
+                VStack(spacing: 12) {
+                    field { TextField("Usuario", text: $account).textContentType(.username) }
+                    field { SecureField("Contraseña", text: $accountPassword).textContentType(.password) }
+                    if editingServer {
+                        field {
+                            TextField("https://tu-servidor", text: $credentials.serverURL)
+                                .keyboardType(.URL)
+                        }
+                    }
+                }
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+
+                if let error { Text(error).font(.footnote).foregroundStyle(.red) }
+
+                Button {
+                    Task { await signIn() }
+                } label: {
+                    Group {
+                        if working { ProgressView().tint(.black) } else { Text("Iniciar sesión").bold() }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 50)
+                    .foregroundStyle(.black)
+                    .background(Capsule().fill(Color.librocast))
+                }
+                .buttonStyle(.plain)
+                .disabled(working || account.isEmpty || accountPassword.isEmpty)
+
+                if !editingServer {
+                    Button("Servidor: \(credentials.server?.host() ?? "—")") { editingServer = true }
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                }
+            }
+            .padding(28)
+            .padding(.top, 60)
+        }
+        .background(LinearGradient(colors: [Color.librocast.opacity(0.35), .black], startPoint: .top, endPoint: .center).ignoresSafeArea())
+    }
+
+    private func field<F: View>(@ViewBuilder _ content: () -> F) -> some View {
+        content()
+            .padding(.horizontal, 16)
+            .frame(height: 50)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color(white: 0.14)))
+    }
+
+    private func signIn() async {
+        working = true
+        defer { working = false }
+        do {
+            try await credentials.signIn(account: account, accountPassword: accountPassword)
+            accountPassword = ""
+            error = nil
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+// MARK: Home
+
+struct HomeView: View {
+    @EnvironmentObject private var library: Library
+    @EnvironmentObject private var likes: Likes
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var credentials: Credentials
+    @State private var showingSettings = false
+
+    private var greeting: String {
+        switch Calendar.current.component(.hour, from: .now) {
+        case 5..<12: "Buenos días"
+        case 12..<20: "Buenas tardes"
+        default: "Buenas noches"
+        }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 28) {
+                Text(greeting).font(.title.bold())
+
+                if let error = library.error, library.shows.isEmpty {
+                    ContentUnavailableView("No se pudo cargar", systemImage: "exclamationmark.triangle", description: Text(error))
+                } else if !library.loaded {
+                    ProgressView().frame(maxWidth: .infinity)
+                } else if library.shows.isEmpty {
+                    ContentUnavailableView("Aún no hay episodios", systemImage: "books.vertical",
+                                           description: Text("Sube un libro en la web y genera sus capítulos."))
+                } else {
+                    quickGrid
+                    let started = library.inProgress
+                    if !started.isEmpty {
+                        section("Seguir escuchando") {
+                            ForEach(started.prefix(10)) { track in
+                                ContinueCard(track: track) { resume(track) }
+                            }
+                        }
+                    }
+                    section("Tus libros") {
+                        ForEach(library.shows) { show in
+                            NavigationLink(value: Route.book(show.id)) { BookCard(show: show) }
+                                .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 24)
+        }
+        .background(alignment: .top) {
+            LinearGradient(colors: [Color.librocast.opacity(0.25), .black], startPoint: .top, endPoint: .bottom)
+                .frame(height: 320).ignoresSafeArea()
+        }
+        .background(Color.black)
+        .refreshable { await library.load(credentials) }
+        .toolbar {
+            Button { showingSettings = true } label: { Image(systemName: "gearshape") }
+        }
+        .sheet(isPresented: $showingSettings) { SettingsView() }
+    }
+
+    /// Spotify-style shortcuts: liked episodes first, then the most recent books.
+    private var quickGrid: some View {
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
+            NavigationLink(value: Route.liked) {
+                QuickTile(title: "Me gusta") { LikedArt(size: 56) }
+            }
+            ForEach(library.shows.prefix(5)) { show in
+                NavigationLink(value: Route.book(show.id)) {
+                    QuickTile(title: show.title) { Cover(image: library.covers[show.id], corner: 0).frame(width: 56) }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func section<C: View>(_ title: String, @ViewBuilder content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(.title2.bold())
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 14) { content() }
+            }
+            .scrollClipDisabled()
+        }
+    }
+
+    /// Resumes inside its own book, so the queue carries on with that book's next chapters.
+    private func resume(_ track: Track) {
+        guard let show = library.shows.first(where: { $0.episodes.contains { $0.id == track.id } }),
+              let i = show.episodes.firstIndex(where: { $0.id == track.id }) else { return }
+        player.play(library.tracks(of: show), from: i)
+    }
+}
+
+struct QuickTile<Art: View>: View {
+    let title: String
+    @ViewBuilder let art: () -> Art
+
+    var body: some View {
+        HStack(spacing: 10) {
+            art()
+            Text(title).font(.footnote.bold()).lineLimit(2).multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+        }
+        .frame(height: 56)
+        .background(Color(white: 0.16))
+        .clipShape(.rect(cornerRadius: 6))
+    }
+}
+
+struct ContinueCard: View {
+    let track: Track
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 8) {
+                Cover(image: track.cover, corner: 6)
+                    .frame(width: 150)
+                    .overlay(alignment: .bottomTrailing) {
+                        Image(systemName: "play.fill")
+                            .font(.callout).foregroundStyle(.black)
+                            .frame(width: 38, height: 38)
+                            .background(Circle().fill(Color.librocast))
+                            .padding(8)
+                    }
+                Capsule().fill(Color(white: 0.3)).frame(width: 150, height: 3)
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(Color.librocast).frame(width: 150 * Progress.fraction(track.episode), height: 3)
+                    }
+                Text(track.episode.title).font(.footnote.bold()).lineLimit(2)
+                Text(track.showTitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .frame(width: 150, alignment: .leading)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct BookCard: View {
+    @EnvironmentObject private var library: Library
+    let show: Show
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Cover(image: library.covers[show.id], corner: 6).frame(width: 150)
+            Text(show.title).font(.footnote.bold()).lineLimit(2)
+            Text(show.author ?? "\(show.episodes.count) episodios").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(width: 150, alignment: .leading)
+    }
+}
+
+// MARK: Book
+
+struct Cover: View {
+    let image: UIImage?
+    var corner: CGFloat = 6
+
+    var body: some View {
+        // Book covers are portrait; a square frame keeps every screen's layout stable.
+        Color(white: 0.2)
+            .aspectRatio(1, contentMode: .fit)
+            .overlay {
+                if let image {
+                    Image(uiImage: image).resizable().scaledToFill()
+                } else {
+                    Image(systemName: "book.closed.fill").foregroundStyle(.secondary)
+                }
+            }
+            .clipShape(.rect(cornerRadius: corner))
+    }
+}
+
+struct BookView: View {
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var library: Library
+    let show: Show
+
+    private var totalMinutes: Int {
+        Int(show.episodes.compactMap(\.durationSeconds).reduce(0, +) / 60)
+    }
+
+    /// Where "Play" starts: the first episode not yet finished, so the book picks up where you left it.
+    private var resumeIndex: Int {
+        show.episodes.firstIndex { !Progress.isFinished($0) } ?? 0
+    }
+
+    private var isThisShowCurrent: Bool {
+        show.episodes.contains { $0.id == player.current?.id }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                Cover(image: library.covers[show.id], corner: 4)
+                    .frame(width: 230)
+                    .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
+                    .frame(maxWidth: .infinity)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(show.title).font(.title.bold())
+                    if let author = show.author { Text(author).font(.subheadline.weight(.semibold)) }
+                    HStack {
+                        Text("Audiolibro · \(show.episodes.count) episodios · \(totalMinutes) min")
+                            .font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        PlayButton(isPlaying: isThisShowCurrent && player.isPlaying) {
+                            if isThisShowCurrent { player.togglePlayPause() } else { player.play(library.tracks(of: show), from: resumeIndex) }
+                        }
+                    }
+                }
+                LazyVStack(spacing: 0) {
+                    ForEach(Array(show.episodes.enumerated()), id: \.element.id) { i, episode in
+                        EpisodeRow(leading: .number(i + 1), track: library.track(episode, in: show), subtitle: nil)
+                            .contentShape(.rect)
+                            // Plays this one, then keeps going through the rest of the book.
+                            .onTapGesture { player.play(library.tracks(of: show), from: i) }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
+        }
+        .background(alignment: .top) {
+            LinearGradient(colors: [library.tint(for: show), .black], startPoint: .top, endPoint: .bottom)
+                .frame(height: 520).ignoresSafeArea()
+        }
+        .background(Color.black)
+    }
+}
+
+struct PlayButton: View {
+    let isPlaying: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: isPlaying ? "pause.fill" : "play.fill")
+                .font(.title2).foregroundStyle(.black)
+                .frame(width: 56, height: 56)
+                .background(Circle().fill(Color.librocast))
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: Liked
+
+struct LikedArt: View {
+    let size: CGFloat
+
+    var body: some View {
+        LinearGradient(colors: [Color.librocast, Color(red: 0.75, green: 0.2, blue: 0.25)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            .frame(width: size, height: size)
+            .overlay(Image(systemName: "heart.fill").font(.system(size: size * 0.38)).foregroundStyle(.white))
+    }
+}
+
+struct LikedView: View {
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var library: Library
+    @EnvironmentObject private var likes: Likes
+
+    var body: some View {
+        let tracks = library.tracks(ids: likes.ids)
+        let isCurrent = tracks.contains { $0.id == player.current?.id }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                LikedArt(size: 200).clipShape(.rect(cornerRadius: 4))
+                    .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
+                    .frame(maxWidth: .infinity)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Me gusta").font(.title.bold())
+                    HStack {
+                        Text("\(tracks.count) episodios").font(.caption).foregroundStyle(.secondary)
+                        Spacer()
+                        if !tracks.isEmpty {
+                            PlayButton(isPlaying: isCurrent && player.isPlaying) {
+                                if isCurrent { player.togglePlayPause() } else { player.play(tracks, from: 0) }
+                            }
+                        }
+                    }
+                }
+                if tracks.isEmpty {
+                    ContentUnavailableView("Aún no te gusta nada", systemImage: "heart",
+                                           description: Text("Toca el corazón en un episodio para guardarlo aquí."))
+                } else {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(tracks.enumerated()), id: \.element.id) { i, track in
+                            EpisodeRow(leading: .cover, track: track, subtitle: track.showTitle)
+                                .contentShape(.rect)
+                                .onTapGesture { player.play(tracks, from: i) }
+                        }
+                    }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
+        }
+        .background(alignment: .top) {
+            LinearGradient(colors: [Color(red: 0.55, green: 0.25, blue: 0.15), .black], startPoint: .top, endPoint: .bottom)
+                .frame(height: 520).ignoresSafeArea()
+        }
+        .background(Color.black)
+    }
+}
+
+// MARK: Rows
+
+struct EpisodeRow: View {
+    enum Leading { case number(Int), cover }
+
+    @EnvironmentObject private var player: Player
+    @EnvironmentObject private var likes: Likes
+    let leading: Leading
+    let track: Track
+    let subtitle: String?
+
+    var body: some View {
+        let episode = track.episode
+        let isCurrent = player.current?.id == track.id
+        let fraction = Progress.fraction(episode)
+        let finished = Progress.isFinished(episode)
+        HStack(spacing: 14) {
+            switch leading {
+            case .number(let n):
+                Group {
+                    if isCurrent {
+                        Image(systemName: player.isPlaying ? "waveform" : "pause.fill")
+                            .symbolEffect(.variableColor.iterative, isActive: player.isPlaying)
+                    } else {
+                        Text("\(n)").monospacedDigit()
+                    }
+                }
+                .frame(width: 26)
+                .foregroundStyle(isCurrent ? Color.librocast : .secondary)
+            case .cover:
+                Cover(image: track.cover, corner: 4).frame(width: 48)
+            }
+
+            VStack(alignment: .leading, spacing: 5) {
+                Text(episode.title)
+                    .font(.body.weight(.medium))
+                    .foregroundStyle(isCurrent ? Color.librocast : .primary)
+                    .lineLimit(2)
+                HStack(spacing: 8) {
+                    if finished { Image(systemName: "checkmark.circle.fill").foregroundStyle(Color.librocast) }
+                    if let subtitle { Text(subtitle).lineLimit(1) }
+                    if let d = episode.durationSeconds { Text(minutes(d)) }
+                    if fraction > 0, !finished {
+                        Capsule().fill(Color(white: 0.3))
+                            .frame(width: 48, height: 3)
+                            .overlay(alignment: .leading) {
+                                Capsule().fill(Color.librocast).frame(width: 48 * fraction, height: 3)
+                            }
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            LikeButton(id: track.id)
+        }
+        .padding(.vertical, 10)
+    }
+}
+
+struct LikeButton: View {
+    @EnvironmentObject private var likes: Likes
+    let id: String
+
+    var body: some View {
+        let liked = likes.contains(id)
+        Button { likes.toggle(id) } label: {
+            Image(systemName: liked ? "heart.fill" : "heart")
+                .font(.title3)
+                .foregroundStyle(liked ? Color.librocast : .secondary)
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 36, height: 36)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(liked ? "Quitar de Me gusta" : "Añadir a Me gusta")
+    }
+}
+
+// MARK: Player
+
+struct MiniPlayer: View {
+    @EnvironmentObject private var player: Player
+    @State private var expanded = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Cover(image: player.current?.cover, corner: 4).frame(width: 42)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(player.current?.episode.title ?? "").font(.subheadline.weight(.semibold)).lineLimit(1)
+                    Text(player.current?.showTitle ?? "").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if let id = player.current?.id { LikeButton(id: id) }
+                Button { player.togglePlayPause() } label: {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill").font(.title2)
+                }
+                .frame(width: 36)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            GeometryReader { geo in
+                Capsule().fill(Color.white.opacity(0.25))
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(Color.white)
+                            .frame(width: geo.size.width * (player.duration > 0 ? player.elapsed / player.duration : 0))
+                    }
+            }
+            .frame(height: 2)
+            .padding(.horizontal, 10)
+            .padding(.bottom, 2)
+        }
+        .background(RoundedRectangle(cornerRadius: 10).fill(player.tint.mix(with: .black, by: 0.45)))
+        .padding(.horizontal, 8)
+        .padding(.bottom, 4)
+        .contentShape(.rect)
+        .onTapGesture { expanded = true }
+        .sheet(isPresented: $expanded) { NowPlayingView() }
+    }
+}
+
+struct NowPlayingView: View {
+    @EnvironmentObject private var player: Player
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Button { dismiss() } label: { Image(systemName: "chevron.down").font(.title3.weight(.semibold)) }
+                Spacer()
+                VStack(spacing: 2) {
+                    Text("REPRODUCIENDO DE").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(player.current?.showTitle ?? "").font(.caption.weight(.bold)).lineLimit(1)
+                }
+                Spacer()
+                Image(systemName: "chevron.down").font(.title3).hidden()
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 20)
+
+            Spacer(minLength: 24)
+            Cover(image: player.current?.cover, corner: 8)
+                .shadow(color: .black.opacity(0.5), radius: 30, y: 16)
+            Spacer(minLength: 24)
+
+            HStack(alignment: .top) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(player.current?.episode.title ?? "").font(.title3.bold()).lineLimit(2)
+                    Text(player.current?.showTitle ?? "").foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let id = player.current?.id { LikeButton(id: id) }
+            }
+
+            VStack(spacing: 2) {
+                Slider(value: Binding(get: { player.elapsed }, set: { player.seek(to: $0) }),
+                       in: 0...max(player.duration, 1))
+                    .tint(.white)
+                HStack {
+                    Text(minutes(player.elapsed))
+                    Spacer()
+                    Text("-" + minutes(max(player.duration - player.elapsed, 0)))
+                }
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
+            }
+            .padding(.top, 16)
+
+            HStack {
+                Button { player.previous() } label: { Image(systemName: "backward.end.fill").font(.title) }
+                Spacer()
+                Button { player.skip(-15) } label: { Image(systemName: "gobackward.15").font(.title) }
+                Spacer()
+                Button { player.togglePlayPause() } label: {
+                    Image(systemName: player.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.title)
+                        .foregroundStyle(.black)
+                        .frame(width: 72, height: 72)
+                        .background(Circle().fill(.white))
+                }
+                Spacer()
+                Button { player.skip(15) } label: { Image(systemName: "goforward.15").font(.title) }
+                Spacer()
+                Button { player.next() } label: { Image(systemName: "forward.end.fill").font(.title) }
+            }
+            .buttonStyle(.plain)
+            .padding(.vertical, 20)
+
+            Spacer(minLength: 12)
+        }
+        .padding(.horizontal, 26)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(LinearGradient(colors: [player.tint, .black], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+        .presentationBackground(.black)
+    }
+}
+
+// MARK: Settings
+
+struct SettingsView: View {
+    @EnvironmentObject private var credentials: Credentials
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Servidor") {
+                    Text(credentials.server?.host() ?? "—").foregroundStyle(.secondary)
+                }
+                Section {
+                    LabeledContent("Dispositivo", value: credentials.username)
+                    Button("Cerrar sesión", role: .destructive) {
+                        credentials.signOut()
+                        dismiss()
+                    }
+                } footer: {
+                    Text("Para desconectar este iPhone del todo, revoca el dispositivo en la web, en Settings.")
+                }
+            }
+            .navigationTitle("Ajustes")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Listo") { dismiss() } }
+            }
+        }
+    }
+}
+
+func minutes(_ seconds: Double) -> String {
+    guard seconds.isFinite, seconds >= 0 else { return "0:00" }
+    let s = Int(seconds)
+    return String(format: "%d:%02d", s / 60, s % 60)
+}

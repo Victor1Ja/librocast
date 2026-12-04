@@ -1,0 +1,3 @@
+// Copy to Local.xcconfig (ignored by git). "//" starts a comment in xcconfig, hence "/$()/".
+LIBROCAST_SERVER_URL = https:/$()/your-librocast.example.com
+DEVELOPMENT_TEAM = YOURTEAMID
