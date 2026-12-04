@@ -9,6 +9,9 @@ date: 2026-12-01
 
 # ADR 0002 — Self-hosted server, listening through existing podcast apps
 
+> 2026-12-03: [ADR 0009](./0009-native-app-for-learning.md) proposes a native iOS app for the
+> learning-platform pivot; if accepted, it supersedes the "no native apps" part of this ADR.
+
 ## Context
 
 The original idea included Spotify-style apps for iOS, Android, Mac and Windows. Podcast

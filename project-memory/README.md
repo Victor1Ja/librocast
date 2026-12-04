@@ -1,6 +1,6 @@
 ---
 title: Project Memory — librocast
-last_reviewed: 2026-12-02
+last_reviewed: 2026-12-03
 description: Durable business-context store ("why") for the librocast workspace.
 topics: [project-memory, business-context]
 ---
@@ -46,6 +46,12 @@ decisions, diagrams, plans; if it contradicts, **stop and surface it**; save the
   voice direction, Eleven v4, theme music, sound effects, show notes, version picker.
 - 2026-12-02: code on GitHub (`Victor1Ja/librocast`, `main`); Railway web and worker deploy
   from it on every push (`.railway/railway.ts`), replacing `railway up` of the working tree.
+- 2026-12-03: pivot recorded from the author's self-note: from "books as podcasts" to a
+  personal audio learning platform for dead time (tutor call, quizzes, spaced repetition,
+  daily briefing) — [vision](./business-rules/learning-platform-vision.md),
+  [ADR 0009](./decisions/0009-native-app-for-learning.md) (proposed),
+  [plan 005](./plans/005-offline-learning-app.md). Hard date: offline iOS version before the
+  Cuba trip (~2026-12-24).
 - Next steps: listen to *El Príncipe* chapter 1 v2 and generate with prompt v3
   ([ADR 0006](./decisions/0006-railway-template-distribution.md) is still proposed).
 

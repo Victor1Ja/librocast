@@ -1,6 +1,6 @@
 ---
 title: Decisions — librocast
-last_reviewed: 2026-12-02
+last_reviewed: 2026-12-03
 description: Technical and product decisions (ADR format).
 topics: [decisions, adr]
 ---
@@ -18,3 +18,4 @@ the reasoning and alternatives.
 - [0006 — Railway template as distribution and possible income (proposed)](./0006-railway-template-distribution.md)
 - [0007 — Railway is the only deployment target](./0007-railway-only-deployment.md)
 - [0008 — Books can be EPUB or PDF](./0008-epub-and-pdf-input.md)
+- [0009 — Native iOS companion app for offline learning and conversation (proposed)](./0009-native-app-for-learning.md)

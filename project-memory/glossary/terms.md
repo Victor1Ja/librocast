@@ -1,6 +1,6 @@
 ---
 title: Terms — librocast
-last_reviewed: 2026-12-02
+last_reviewed: 2026-12-03
 description: Canonical definitions of librocast domain terms.
 topics: [glossary, terms]
 ---
@@ -21,4 +21,12 @@ term meaning.
 | Host | One of the two speakers in a dialogue (`host_a`, `host_b`), each with a name and a voice. |
 | Voice profile | The TTS provider plus the name and voice of each host. |
 | Feed credential | A revocable username/password a podcast app uses for HTTP Basic auth; separate from the web login. See [ADR 0003](../decisions/0003-private-rss-basic-auth.md). |
+| Dead time | Commutes, walks and other moments the platform is designed to use. See [vision](../business-rules/learning-platform-vision.md). |
+| Podcast mode | The AI teaches material as pre-generated audio (the v1 episodes). |
+| Conversation mode | A live "tutor call": the tutor explains, asks for the listener's opinion and follows up by voice. See [ADR 0009](../decisions/0009-native-app-for-learning.md). |
+| Concept | A key idea extracted from a chapter; the unit that quizzes and spaced repetition track. |
+| Quiz item | A question with its expected answer about one concept. |
+| Review | Answering due quiz items; scheduled locally with FSRS spaced repetition. |
+| Offline pack | Episodes, quiz items and concepts downloaded to the phone for use without a connection. |
+| Daily briefing | A short daily episode on followed topics, presenting several viewpoints. |
 | Segment | Audio for one block of dialogue, stored in S3 by content hash so it is never paid twice. |
