@@ -65,8 +65,11 @@ final class TutorCall: ObservableObject {
         guard let (data, response) = try? await URLSession.shared.data(for: request) else {
             return await finish("Sin conexión. Sin internet usa el repaso de la pestaña Repaso.")
         }
-        guard (response as? HTTPURLResponse)?.statusCode == 200, let start = try? JSONDecoder().decode(Start.self, from: data) else {
-            return await finish((try? JSONDecoder().decode(Failure.self, from: data))?.error ?? "No se pudo empezar la llamada.")
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200, let start = try? JSONDecoder().decode(Start.self, from: data) else {
+            if status == 409 { return await finish("Aún no hay nada que repasar: termina un episodio que tenga preguntas.") }
+            let detail = (try? JSONDecoder().decode(Failure.self, from: data))?.error
+            return await finish("No se pudo empezar la llamada." + (detail.map { " (\($0))" } ?? ""))
         }
         callId = start.callId
         questions = start.questionCount

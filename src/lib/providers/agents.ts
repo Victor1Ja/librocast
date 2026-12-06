@@ -65,7 +65,8 @@ export async function ensureTutorAgent(voiceId: string): Promise<string> {
           type: "object",
           required: ["call_id", "quiz_item_id", "rating"],
           properties: {
-            call_id: { type: "string", description: "This call", dynamic_variable: "call_id" },
+            // Filled from the call's dynamic variable, never by the model (ElevenLabs allows no description here).
+            call_id: { type: "string", dynamic_variable: "call_id" },
             quiz_item_id: { type: "string", description: "The id of the question just settled" },
             rating: { type: "integer", description: "1 could not answer, 2 with a hint or partial, 3 right, 4 right and could explain or apply" },
             note: { type: "string", description: "Optional: what the listener got wrong, in a few words" },
