@@ -6,7 +6,7 @@ import { appConfig } from "@/lib/db/schema";
 import { env } from "@/lib/env";
 
 /** Bump when prompts/tutor.md or the agent's settings change; the next call recreates the agent. */
-export const TUTOR_AGENT_VERSION = "4";
+export const TUTOR_AGENT_VERSION = "5";
 
 /** ElevenLabs cuts the call here; the prompt has the agent close a few minutes before. */
 export const TUTOR_MAX_SECONDS = 20 * 60;

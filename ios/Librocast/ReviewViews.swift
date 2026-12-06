@@ -53,6 +53,19 @@ struct ReviewHome: View {
                 .buttonStyle(.plain)
                 Text("Con conexión: un repaso hablado, sin tocar el teléfono. Sin conexión usa el de arriba.")
                     .font(.caption).foregroundStyle(.secondary)
+                if !learning.calls.isEmpty {
+                    NavigationLink { PastCallsList() } label: {
+                        HStack {
+                            Label("Llamadas anteriores", systemImage: "clock.arrow.circlepath")
+                            Spacer()
+                            Text("\(learning.calls.count)").foregroundStyle(.secondary)
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                        }
+                        .padding(14)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(Color(white: 0.12)))
+                    }
+                    .buttonStyle(.plain)
+                }
 
                 if !learning.mastery.isEmpty {
                     NavigationLink { MasteryList() } label: { MasterySummary(concepts: learning.mastery) }
@@ -181,6 +194,89 @@ struct MasteryList: View {
             }
         }
         .navigationTitle("Conceptos")
+    }
+}
+
+// MARK: Past calls
+
+struct PastCallsList: View {
+    @EnvironmentObject private var learning: Learning
+    @EnvironmentObject private var credentials: Credentials
+
+    var body: some View {
+        List(learning.calls) { call in
+            NavigationLink { PastCallView(call: call) } label: {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack {
+                        Text(call.date.formatted(.dateTime.weekday(.wide).day().month(.wide).hour().minute()))
+                            .font(.subheadline.weight(.semibold))
+                        Spacer()
+                        Text("\(max(1, call.durationS / 60)) min").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    }
+                    if let summary = call.summary {
+                        Text(summary).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                    }
+                }
+            }
+        }
+        .navigationTitle("Llamadas")
+        .refreshable { await learning.refreshCalls(credentials) }
+        .task { await learning.refreshCalls(credentials) }
+    }
+}
+
+struct PastCallView: View {
+    let call: PastCall
+
+    var body: some View {
+        List {
+            if let summary = call.summary {
+                Section("Resumen") { Text(summary) }
+            }
+            if !call.topics.isEmpty {
+                Section("Temas") {
+                    ForEach(call.topics, id: \.self) { topic in
+                        HStack {
+                            Text(topic.name)
+                            Spacer()
+                            Text(Self.rating(topic.rating)).font(.caption.weight(.semibold)).foregroundStyle(Self.color(topic.rating))
+                        }
+                    }
+                }
+            }
+            items("Quedó pendiente", call.pending, "questionmark.circle")
+            items("Tus ideas", call.ideas, "lightbulb")
+            items("Quieres explorar", call.interests, "sparkle.magnifyingglass")
+        }
+        .navigationTitle(call.date.formatted(.dateTime.day().month(.abbreviated).hour().minute()))
+    }
+
+    @ViewBuilder
+    private func items(_ title: String, _ list: [String], _ icon: String) -> some View {
+        if !list.isEmpty {
+            Section(title) {
+                ForEach(list, id: \.self) { Label($0, systemImage: icon) }
+            }
+        }
+    }
+
+    /// The same words as the quiz buttons, so a rating reads the same everywhere.
+    private static func rating(_ value: Int) -> String {
+        switch value {
+        case 1: "Otra vez"
+        case 2: "Difícil"
+        case 3: "Bien"
+        default: "Fácil"
+        }
+    }
+
+    private static func color(_ value: Int) -> Color {
+        switch value {
+        case 1: .red
+        case 2: .orange
+        case 3: .green
+        default: .blue
+        }
     }
 }
 

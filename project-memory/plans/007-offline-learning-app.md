@@ -182,6 +182,19 @@ another student waiting, and for every call to be processed however it ends.
   the topics that were discussed but not saved and writes a summary for the listener. Calls the
   app never closed are found by their call id among the agent's conversations, from the tick.
 
+## Memory between calls (built 2026-12-06)
+
+The author asked that the next call pick up what was left open and their own ideas, and to
+read each call's summary in the app.
+
+- After each call the review also writes three short lists: what was left open, the
+  listener's ideas and what they want to explore. Each topic's rating is kept per call too.
+- **Agent version 5:** the prompt gets the last three calls (summary and lists). Right after
+  the greeting the tutor offers to pick up what was left open, and recalls an idea of theirs
+  when a topic connects.
+- **App:** Repaso → "Llamadas anteriores": each call with its summary, topics with the same
+  words as the quiz buttons, and the three lists; kept on the phone for offline reading.
+
 ## Phase 2 — after the trip
 
 - **Tutor call** (conversation mode) with ElevenLabs Agents (Swift SDK, Claude as LLM): recall

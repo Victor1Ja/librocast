@@ -187,7 +187,9 @@ books/{bookId}/episodes/{n}.v{v}.mp3                   # version v > 1
   authorised by the call id, valid two hours. Calls last at most 20 minutes. After every call a
   `tutor.process` job reads the transcript (a minute after hang-up, or from the 15-minute tick
   for calls the app never closed): it rates topics discussed but not saved, and writes the
-  summary, length and cost. Needs `ELEVENLABS_API_KEY` and `VOYAGE_API_KEY`
+  summary, length and cost, plus what the next calls should remember. The next call's prompt
+  gets the last three calls' summaries and memory; `GET /api/app/tutor/calls` lists them for
+  the app. Needs `ELEVENLABS_API_KEY` and `VOYAGE_API_KEY`
   on the web service as well.
 - **Source search (RAG):** after ingest a `source.index` job splits each chapter into
   fragments (1,800 characters, 180 overlap), adds one card per source, embeds them with
@@ -223,7 +225,7 @@ books/{bookId}/episodes/{n}.v{v}.mp3                   # version v > 1
 | `quiz_items` | id, chapter_id, concept_id, question, answer, rubric, difficulty, question_audio_key, answer_audio_key, prompt_version |
 | `review_logs` | id, user_id, quiz_item_id, rating (1–4), stability, difficulty, due_at, client_id, reviewed_at |
 | `concept_mastery` | user_id, concept_id, stability, difficulty, due_at, last_reviewed_at, reviews, lapses, last_note |
-| `tutor_calls` | id (the call's secret), user_id, quiz_item_ids, concept_ids, conversation_id, started_at, ended_at, duration_s, cost_usd, summary, processed_at |
+| `tutor_calls` | id (the call's secret), user_id, quiz_item_ids, concept_ids, conversation_id, started_at, ended_at, duration_s, cost_usd, summary, processed_at, results (each topic's rating), memory (left open, the listener's ideas, interests) |
 | `app_config` | key, value — e.g. the tutor agent's id and version |
 | `voice_notes` | id, user_id, episode_id, position_s, audio_key (null for notes the tutor saved), duration_s, transcript, status, client_id, recorded_at |
 | `sources` | id, user_id, kind (book for now), book_id, title, author, language, url, indexed_at, embedding_model |

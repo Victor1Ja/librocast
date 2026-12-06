@@ -30,6 +30,7 @@ tmp-audio/
 
 # Xcode
 ios/build/
+ios/build-device/
 xcuserdata/
 *.xcuserstate
 DerivedData/

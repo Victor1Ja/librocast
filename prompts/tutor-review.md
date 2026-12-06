@@ -22,5 +22,11 @@ the tutor may not have saved every topic.
    The note says in a few English words what they missed or confused (empty if nothing). If a
    guide question was clearly the one asked, give its quiz item id; otherwise leave it empty.
    Leave out topics that were not discussed or were cut before the listener answered.
-2. Write a summary of the call in {{language}}, two or three sentences, addressed to the
+2. For the next calls, list in {{language}}, each item one short sentence:
+   - `pending`: what was left open — a topic cut before it was settled, a question the
+     listener asked that was not fully answered, a doubt they had;
+   - `ideas`: the listener's own ideas, opinions or examples worth bringing back later;
+   - `interests`: things they said they want to explore or read more about.
+   Empty lists are fine; do not pad them.
+3. Write a summary of the call in {{language}}, two or three sentences, addressed to the
    listener: what went well, what to revisit, and any idea of their own worth remembering.

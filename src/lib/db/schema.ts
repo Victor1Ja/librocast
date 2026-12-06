@@ -385,6 +385,9 @@ export const appConfig = pgTable("app_config", {
  * A tutor call (plan 007): the questions it covers, and the ElevenLabs conversation. The id is
  * handed to the agent and back to the answer webhook, so it works as the call's secret.
  */
+export type TutorCallResult = { conceptId: string; rating: number; note: string | null; by: "tutor" | "review" };
+export type TutorCallMemory = { pending: string[]; ideas: string[]; interests: string[] };
+
 export const tutorCalls = pgTable(
   "tutor_calls",
   {
@@ -403,6 +406,10 @@ export const tutorCalls = pgTable(
     summary: text("summary"),
     // Set once the transcript has been read after the call, however the call ended.
     processedAt: timestamp("processed_at", { withTimezone: true }),
+    // Each topic's result, in order: saved by the tutor during the call or by the review after it.
+    results: jsonb("results").$type<TutorCallResult[]>().notNull().default([]),
+    // What the next calls should remember: open threads, the listener's ideas, their interests.
+    memory: jsonb("memory").$type<TutorCallMemory>(),
   },
   (t) => [index("tutor_calls_user_idx").on(t.userId, t.startedAt)],
 );

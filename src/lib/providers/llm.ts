@@ -223,6 +223,9 @@ export const CallReview = z.object({
     }),
   ),
   summary: z.string(),
+  pending: z.array(z.string()),
+  ideas: z.array(z.string()),
+  interests: z.array(z.string()),
 });
 export type CallReview = z.infer<typeof CallReview>;
 

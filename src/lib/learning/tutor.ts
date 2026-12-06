@@ -1,6 +1,6 @@
-import { and, eq, gt, inArray } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import { quizItems, reviewLogs, tutorCalls, voiceProfiles } from "@/lib/db/schema";
+import { quizItems, reviewLogs, tutorCalls, type TutorCallResult, voiceProfiles } from "@/lib/db/schema";
 import { enqueueTutorProcess } from "@/lib/jobs/queue";
 import { conversationDetails, conversationToken, ensureTutorAgent, TUTOR_MAX_SECONDS } from "@/lib/providers/agents";
 import { defaultVoiceProfile, languageName } from "@/lib/voices";
@@ -73,6 +73,37 @@ export async function moreTopics(callId: string) {
   return { brief, count: plan.length };
 }
 
+/** How many earlier calls the tutor remembers. */
+const CALLS_REMEMBERED = 3;
+
+/**
+ * What the tutor should remember from the last calls: summary, what was left open, the
+ * listener's own ideas and what they wanted to explore. Plain text for the prompt.
+ */
+export async function callMemory(userId: string, language: string): Promise<string> {
+  const calls = await getDb()
+    .select()
+    .from(tutorCalls)
+    .where(and(eq(tutorCalls.userId, userId), isNotNull(tutorCalls.processedAt), isNotNull(tutorCalls.summary)))
+    .orderBy(desc(tutorCalls.startedAt))
+    .limit(CALLS_REMEMBERED);
+  if (calls.length === 0) return "This is the first call.";
+  const day = new Intl.DateTimeFormat(language === "Spanish" ? "es" : "en", { weekday: "long", day: "numeric", month: "long" });
+  return calls
+    .map((c) => {
+      const m = c.memory;
+      return [
+        `Call of ${day.format(c.startedAt)} (${Math.round((c.durationS ?? 0) / 60)} min): ${c.summary}`,
+        m?.pending.length ? `Left open: ${m.pending.join("; ")}` : null,
+        m?.ideas.length ? `Their ideas: ${m.ideas.join("; ")}` : null,
+        m?.interests.length ? `Wanted to explore: ${m.interests.join("; ")}` : null,
+      ]
+        .filter(Boolean)
+        .join("\n");
+    })
+    .join("\n\n");
+}
+
 /**
  * Picks the call's topics from everything learned (planCall: at risk, new, solid to deepen,
  * interleaved) and starts an ElevenLabs conversation about them.
@@ -107,7 +138,13 @@ export async function startTutorCall(userId: string) {
     callId: call.id,
     token,
     questionCount: plan.length,
-    dynamicVariables: { call_id: call.id, session_brief: brief, language, first_message: firstMessage },
+    dynamicVariables: {
+      call_id: call.id,
+      session_brief: brief,
+      call_memory: await callMemory(userId, language),
+      language,
+      first_message: firstMessage,
+    },
   };
 }
 
@@ -130,9 +167,15 @@ export async function applyTutorResult(
   note: string | null,
   quizItemId: string | null,
   now: Date,
+  by: TutorCallResult["by"] = "tutor",
 ) {
   const db = getDb();
   const callId = call.id;
+  const result: TutorCallResult = { conceptId, rating, note: note?.trim() || null, by };
+  await db
+    .update(tutorCalls)
+    .set({ results: sql`${tutorCalls.results} || ${JSON.stringify([result])}::jsonb` })
+    .where(eq(tutorCalls.id, callId));
   await updateConcept(call.userId, conceptId, rating, now, note?.trim() || null);
   if (quizItemId && call.quizItemIds.includes(quizItemId)) {
     const g = Math.min(4, Math.max(1, Math.round(rating))) as Rating;

@@ -42,6 +42,29 @@ struct MasteryConcept: Codable, Identifiable {
     let lastNote: String?
 }
 
+/// A finished tutor call, as the server summarised it after reading the transcript.
+struct PastCall: Codable, Identifiable {
+    struct Topic: Codable, Hashable {
+        let name: String
+        let rating: Int
+    }
+
+    let id: String
+    let startedAt: String
+    let durationS: Int
+    let summary: String?
+    let pending: [String]
+    let ideas: [String]
+    let interests: [String]
+    let topics: [Topic]
+
+    var date: Date {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return iso.date(from: startedAt) ?? ISO8601DateFormatter().date(from: startedAt) ?? .distantPast
+    }
+}
+
 struct ReviewCard: Identifiable {
     let item: QuizItem
     let bookTitle: String
@@ -147,6 +170,7 @@ final class Learning: ObservableObject {
     @Published private(set) var lastRefresh: Date?
     /// Every learned concept with its level; cached so the Repaso tab shows it offline.
     @Published private(set) var mastery: [MasteryConcept] = []
+    @Published private(set) var calls: [PastCall] = []
     /// Sends each answer to the server; set by the app once signed in.
     var onReview: ((QuizItem, FSRS.Rating, FSRS.State) -> Void)?
 
@@ -171,6 +195,9 @@ final class Learning: ObservableObject {
         reviewDays = Set(UserDefaults.standard.stringArray(forKey: "learning.days") ?? [])
         if let data = try? Data(contentsOf: Self.folder.appending(path: "mastery.json")) {
             mastery = (try? JSONDecoder().decode([MasteryConcept].self, from: data)) ?? []
+        }
+        if let data = try? Data(contentsOf: Self.folder.appending(path: "calls.json")) {
+            calls = (try? JSONDecoder().decode([PastCall].self, from: data)) ?? []
         }
         lastRefresh = UserDefaults.standard.object(forKey: "learning.refreshed") as? Date
     }
@@ -302,6 +329,21 @@ final class Learning: ObservableObject {
               let body = try? JSONDecoder().decode(Body.self, from: data) else { return }
         mastery = body.concepts
         try? JSONEncoder().encode(body.concepts).write(to: Self.folder.appending(path: "mastery.json"))
+        await refreshCalls(credentials)
+    }
+
+    /// Kept on the phone too, so the summaries can be read offline.
+    func refreshCalls(_ credentials: Credentials) async {
+        guard let server = credentials.server else { return }
+        var request = URLRequest(url: server.appending(path: "api/app/tutor/calls"))
+        request.setValue(FeedClient.basicAuth(username: credentials.username, password: credentials.password), forHTTPHeaderField: "Authorization")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        struct Body: Decodable { let calls: [PastCall] }
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let body = try? JSONDecoder().decode(Body.self, from: data) else { return }
+        calls = body.calls
+        try? JSONEncoder().encode(body.calls).write(to: Self.folder.appending(path: "calls.json"))
     }
 
     /// Every question and answer audio, so review works offline.

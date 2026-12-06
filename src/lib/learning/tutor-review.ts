@@ -1,6 +1,6 @@
 import { and, eq, gt, inArray, isNull, lt } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import { books, chapters, concepts, costLedger, quizItems, tutorCalls } from "@/lib/db/schema";
+import { books, chapters, concepts, costLedger, quizItems, tutorCalls, type TutorCallMemory } from "@/lib/db/schema";
 import { env } from "@/lib/env";
 import { llmUsd } from "@/lib/pipeline/estimate";
 import { conversationDetails, type ConversationDetails, recentConversations, TUTOR_MAX_SECONDS } from "@/lib/providers/agents";
@@ -56,6 +56,7 @@ export async function processTutorCall(callId: string): Promise<void> {
   const listenerSpoke = turns.some((t) => t.role === "user" && t.message?.trim());
 
   let summary = details.analysis?.transcript_summary ?? null;
+  let memory: TutorCallMemory | null = null;
   if (listenerSpoke && call.conceptIds.length > 0) {
     const planned = await db
       .select({ concept: concepts, chapter: chapters, book: books })
@@ -88,9 +89,10 @@ export async function processTutorCall(callId: string): Promise<void> {
     for (const r of review.results) {
       if (!pending.includes(r.concept_id)) continue;
       const quizItemId = call.quizItemIds.includes(r.quiz_item_id) ? r.quiz_item_id : null;
-      await applyTutorResult(call, r.concept_id, r.rating, r.note.trim() || null, quizItemId, endedAt);
+      await applyTutorResult(call, r.concept_id, r.rating, r.note.trim() || null, quizItemId, endedAt, "review");
     }
     summary = review.summary.trim() || summary;
+    memory = { pending: review.pending, ideas: review.ideas, interests: review.interests };
     if (first) {
       await db.insert(costLedger).values({
         bookId: first.book.id,
@@ -110,6 +112,7 @@ export async function processTutorCall(callId: string): Promise<void> {
       durationS: details.metadata?.call_duration_secs ?? call.durationS,
       costUsd: details.metadata?.cost_fiat !== undefined ? details.metadata.cost_fiat.toFixed(4) : call.costUsd,
       summary,
+      memory,
       processedAt: new Date(),
     })
     .where(eq(tutorCalls.id, callId));
