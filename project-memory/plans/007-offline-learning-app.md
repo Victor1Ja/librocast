@@ -102,6 +102,27 @@ Phase 1 built, with as much of the work as possible on the server (the author's 
   (free installs expire after seven days); choose the books and generate them; a few days in
   airplane mode as the checklist says. Downloads still need the app open.
 
+## Two review modes (decided 2026-12-06)
+
+The author wants two ways to review: the **quiz** (Repaso tab: tap to reveal and rate, fully
+offline) for the trip, and a **tutor call** at home, hands-free, with no touching the phone.
+
+- **Tutor call (built 2026-12-06, ahead of phase 2):** an ElevenLabs agent with Claude
+  (`claude-sonnet-5-5`, voice of host A, `prompts/tutor.md`), private (`enable_auth`), created
+  once by the server and kept in `app_config`. `POST /api/app/tutor/start` picks up to eight
+  questions (due first, then new ones from finished chapters), opens a `tutor_calls` row and
+  returns a one-call WebRTC token plus dynamic variables (questions with reference answers and
+  rubrics, the call id). After each question the agent calls the `record_answer` webhook
+  (`POST /api/tutor/answer`, authorised by the unguessable call id, valid two hours), and the
+  server schedules it with the same FSRS-5 as the phone (`src/lib/learning/fsrs.ts`), so the
+  quiz and the call share one schedule. A client tool `end_call` lets the agent hang up;
+  `POST /api/app/tutor/end` stores length, cost and summary.
+- **App:** ElevenLabs Swift SDK 4; starts by Siri ("llama a mi tutor en librocast"), the
+  Action Button, a button on Repaso, or automatically when an episode ends (setting, off by
+  default). During the call an AirPods press hangs up.
+- **Requires:** the ElevenLabs key's Agents permissions, and the key on the web service (a
+  Railway reference to the worker's).
+
 ## Phase 2 — after the trip
 
 - **Tutor call** (conversation mode) with ElevenLabs Agents (Swift SDK, Claude as LLM): recall

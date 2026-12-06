@@ -22,6 +22,7 @@ struct ContentView: View {
     @EnvironmentObject private var notes: Notes
     @Environment(\.scenePhase) private var scenePhase
     @State private var recording = false
+    @State private var calling = false
 
     var body: some View {
         Group {
@@ -50,6 +51,8 @@ struct ContentView: View {
                 }
                 .onReceive(NotificationCenter.default.publisher(for: .recordNote)) { _ in recording = true }
                 .sheet(isPresented: $recording) { RecorderSheet() }
+                .onReceive(NotificationCenter.default.publisher(for: .startTutorCall)) { _ in calling = true }
+                .fullScreenCover(isPresented: $calling) { TutorCallView() }
             } else {
                 SignInView()
             }
@@ -59,7 +62,13 @@ struct ContentView: View {
 
     private func connectSync() {
         sync.credentials = credentials
-        player.onEvent = { [weak sync] episode, kind, position in sync?.record(episode, kind: kind, position: position) }
+        player.onEvent = { [weak sync] episode, kind, position in
+            sync?.record(episode, kind: kind, position: position)
+            // Optional: the tutor calls as soon as an episode ends, so review needs no touch at all.
+            if kind == "completed", UserDefaults.standard.bool(forKey: "tutorAfterEpisode") {
+                NotificationCenter.default.post(name: .startTutorCall, object: nil)
+            }
+        }
         likes.onChange = { [weak sync] id, liked in sync?.like(id, liked) }
         sync.adoptLocalLikes(likes.ids)
         player.localFile = { [weak downloads] episode in downloads?.localURL(episode) }
@@ -733,6 +742,7 @@ struct SettingsView: View {
     @State private var preparing = false
     @Environment(\.dismiss) private var dismiss
     @AppStorage("autoplay") private var autoplay = true
+    @AppStorage("tutorAfterEpisode") private var tutorAfterEpisode = false
 
     var body: some View {
         NavigationStack {
@@ -741,6 +751,11 @@ struct SettingsView: View {
                     Toggle("Reproducción automática", isOn: $autoplay)
                 } footer: {
                     Text("Al terminar la cola, sigue con el episodio sugerido de otro libro.")
+                }
+                Section {
+                    Toggle("Llamada del tutor al terminar un episodio", isOn: $tutorAfterEpisode)
+                } footer: {
+                    Text("Con conexión, el tutor te llama para repasar el capítulo que acabas de oír. También: “Oye Siri, llama a mi tutor en librocast” o el botón de Acción.")
                 }
                 Section {
                     Button {

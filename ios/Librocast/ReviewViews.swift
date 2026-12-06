@@ -45,6 +45,15 @@ struct ReviewHome: View {
                 .buttonStyle(.plain)
                 .disabled(due + fresh == 0)
 
+                Button { NotificationCenter.default.post(name: .startTutorCall, object: nil) } label: {
+                    Label("Llamada con el tutor", systemImage: "phone.fill").bold()
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                        .background(Capsule().stroke(Color.librocast, lineWidth: 2))
+                }
+                .buttonStyle(.plain)
+                Text("Con conexión: un repaso hablado, sin tocar el teléfono. Sin conexión usa el de arriba.")
+                    .font(.caption).foregroundStyle(.secondary)
+
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Cómo funciona").font(.headline)
                     Text("Cuando terminas un episodio se abren sus preguntas. Escucha la pregunta, responde en voz alta o mentalmente, oye la respuesta y di qué tal te fue: las que fallas vuelven pronto y las que dominas se espacian.")
@@ -281,5 +290,7 @@ struct RecordNoteIntent: AppIntent {
 struct LibrocastShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: RecordNoteIntent(), phrases: ["Grabar nota en \(.applicationName)"], shortTitle: "Grabar nota", systemImageName: "mic.fill")
+        AppShortcut(intent: TutorCallIntent(), phrases: ["Llama a mi tutor en \(.applicationName)", "Repaso por voz en \(.applicationName)"],
+                    shortTitle: "Llamar al tutor", systemImageName: "phone.fill")
     }
 }

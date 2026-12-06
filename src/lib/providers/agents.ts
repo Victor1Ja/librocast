@@ -1,0 +1,117 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+import { eq } from "drizzle-orm";
+import { getDb } from "@/lib/db/client";
+import { appConfig } from "@/lib/db/schema";
+import { env } from "@/lib/env";
+
+/** Bump when prompts/tutor.md or the agent's settings change; the next call recreates the agent. */
+export const TUTOR_AGENT_VERSION = "1";
+
+const API = "https://api.elevenlabs.io";
+
+function key(): string {
+  const { ELEVENLABS_API_KEY } = env();
+  if (!ELEVENLABS_API_KEY) throw new Error("ELEVENLABS_API_KEY is not set on this service.");
+  return ELEVENLABS_API_KEY;
+}
+
+async function call<T>(method: string, apiPath: string, body?: object): Promise<T> {
+  const response = await fetch(`${API}${apiPath}`, {
+    method,
+    headers: { "xi-api-key": key(), "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (!response.ok) {
+    const text = (await response.text()).slice(0, 500);
+    if (response.status === 401 && text.includes("permission")) {
+      throw new Error(`The ElevenLabs API key needs the Agents permissions (read and write) under ElevenLabs → API keys. ${text}`);
+    }
+    throw new Error(`ElevenLabs ${method} ${apiPath} ${response.status}: ${text}`);
+  }
+  return (await response.json()) as T;
+}
+
+async function config(name: string): Promise<string | null> {
+  const [row] = await getDb().select().from(appConfig).where(eq(appConfig.key, name));
+  return row?.value ?? null;
+}
+
+async function setConfig(name: string, value: string): Promise<void> {
+  await getDb()
+    .insert(appConfig)
+    .values({ key: name, value })
+    .onConflictDoUpdate({ target: appConfig.key, set: { value, updatedAt: new Date() } });
+}
+
+/**
+ * The tutor agent, created once in the user's ElevenLabs account with its two tools: a webhook
+ * that saves each answer on this server and a client tool that lets the agent hang up.
+ */
+export async function ensureTutorAgent(voiceId: string): Promise<string> {
+  const existing = await config("tutor_agent_id");
+  if (existing && (await config("tutor_agent_version")) === TUTOR_AGENT_VERSION) return existing;
+
+  const base = env().LIBROCAST_BASE_URL;
+  const recordTool = await call<{ id: string }>("POST", "/v1/convai/tools", {
+    tool_config: {
+      type: "webhook",
+      name: "record_answer",
+      description: "Save how the listener did on one question, right after it is settled.",
+      api_schema: {
+        url: `${base}/api/tutor/answer`,
+        method: "POST",
+        request_body_schema: {
+          type: "object",
+          required: ["call_id", "quiz_item_id", "rating"],
+          properties: {
+            call_id: { type: "string", description: "This call", dynamic_variable: "call_id" },
+            quiz_item_id: { type: "string", description: "The id of the question just settled" },
+            rating: { type: "integer", description: "1 could not answer, 2 with a hint or partial, 3 right, 4 right and could explain or apply" },
+            note: { type: "string", description: "Optional: what the listener got wrong, in a few words" },
+          },
+        },
+      },
+    },
+  });
+  const endTool = await call<{ id: string }>("POST", "/v1/convai/tools", {
+    tool_config: {
+      type: "client",
+      name: "end_call",
+      description: "Hang up after the goodbye, when the review is done or the listener wants to stop.",
+      expects_response: false,
+      parameters: { type: "object", properties: {} },
+    },
+  });
+  const prompt = readFileSync(path.join(process.cwd(), "prompts", "tutor.md"), "utf8");
+  const agent = await call<{ agent_id: string }>("POST", "/v1/convai/agents/create", {
+    name: "librocast tutor",
+    conversation_config: {
+      agent: {
+        first_message: "{{first_message}}",
+        language: "es",
+        prompt: { prompt, llm: "claude-sonnet-5-5", tool_ids: [recordTool.id, endTool.id] },
+      },
+      tts: { voice_id: voiceId, model_id: "eleven_v4_turbo" },
+    },
+    // Only this server can start a call: the app gets a short-lived token per call.
+    platform_settings: { auth: { enable_auth: true } },
+  });
+  await setConfig("tutor_agent_id", agent.agent_id);
+  await setConfig("tutor_agent_version", TUTOR_AGENT_VERSION);
+  return agent.agent_id;
+}
+
+/** A one-call WebRTC token for the app; the API key never leaves the server. */
+export async function conversationToken(agentId: string): Promise<string> {
+  const result = await call<{ token: string }>("GET", `/v1/convai/conversation/token?agent_id=${encodeURIComponent(agentId)}`);
+  return result.token;
+}
+
+export async function conversationDetails(conversationId: string) {
+  return call<{
+    status: string;
+    metadata?: { call_duration_secs?: number; cost_fiat?: number };
+    analysis?: { transcript_summary?: string };
+  }>("GET", `/v1/convai/conversations/${encodeURIComponent(conversationId)}`);
+}

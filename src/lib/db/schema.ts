@@ -371,3 +371,32 @@ export const voiceNotes = pgTable(
   },
   (t) => [uniqueIndex("voice_notes_client_idx").on(t.userId, t.clientId)],
 );
+
+/** Small settings the server keeps for itself, such as the tutor agent's id. */
+export const appConfig = pgTable("app_config", {
+  key: text("key").primaryKey(),
+  value: text("value").notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * A tutor call (plan 007): the questions it covers, and the ElevenLabs conversation. The id is
+ * handed to the agent and back to the answer webhook, so it works as the call's secret.
+ */
+export const tutorCalls = pgTable(
+  "tutor_calls",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    quizItemIds: jsonb("quiz_item_ids").$type<string[]>().notNull(),
+    conversationId: text("conversation_id"),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+    durationS: integer("duration_s"),
+    costUsd: numeric("cost_usd", { precision: 10, scale: 4 }),
+    summary: text("summary"),
+  },
+  (t) => [index("tutor_calls_user_idx").on(t.userId, t.startedAt)],
+);

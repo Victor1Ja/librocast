@@ -26,6 +26,8 @@ final class Player: ObservableObject {
     var onQueueEnd: (() -> Void)?
     /// A downloaded copy, when there is one, so episodes play offline.
     var localFile: ((Episode) -> URL?)?
+    /// While a tutor call is on, the headphone button belongs to the call (it hangs up).
+    var remoteOverride: (() -> Void)?
 
     init() {
         configureSession()
@@ -162,9 +164,18 @@ final class Player: ObservableObject {
 
     private func configureRemoteCommands() {
         let center = MPRemoteCommandCenter.shared()
-        center.playCommand.addTarget { [weak self] _ in self?.player.play(); return .success }
-        center.pauseCommand.addTarget { [weak self] _ in self?.player.pause(); return .success }
-        center.togglePlayPauseCommand.addTarget { [weak self] _ in self?.togglePlayPause(); return .success }
+        center.playCommand.addTarget { [weak self] _ in
+            if let override = self?.remoteOverride { override(); return .success }
+            self?.player.play(); return .success
+        }
+        center.pauseCommand.addTarget { [weak self] _ in
+            if let override = self?.remoteOverride { override(); return .success }
+            self?.player.pause(); return .success
+        }
+        center.togglePlayPauseCommand.addTarget { [weak self] _ in
+            if let override = self?.remoteOverride { override(); return .success }
+            self?.togglePlayPause(); return .success
+        }
         center.nextTrackCommand.addTarget { [weak self] _ in self?.next(); return .success }
         center.previousTrackCommand.addTarget { [weak self] _ in self?.previous(); return .success }
         center.skipForwardCommand.preferredIntervals = [15]

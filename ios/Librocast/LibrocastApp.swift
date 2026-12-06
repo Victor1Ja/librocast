@@ -10,6 +10,7 @@ struct LibrocastApp: App {
     @StateObject private var downloads = Downloads()
     @StateObject private var learning = Learning()
     @StateObject private var notes = Notes()
+    @StateObject private var tutor = TutorCall()
 
     var body: some Scene {
         WindowGroup {
@@ -22,6 +23,7 @@ struct LibrocastApp: App {
                 .environmentObject(downloads)
                 .environmentObject(learning)
                 .environmentObject(notes)
+                .environmentObject(tutor)
                 .preferredColorScheme(.dark)
                 .tint(.librocast)
         }

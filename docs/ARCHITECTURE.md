@@ -179,6 +179,10 @@ books/{bookId}/episodes/{n}.v{v}.mp3                   # version v > 1
   chapter's questions; `GET /api/app/pack` hands them to the app with signed
   `/quiz-audio/{item}-{q|a}.mp3` URLs; `POST /api/app/reviews` stores answers;
   `POST /api/app/notes` takes voice notes, transcribed by a `note.transcribe` job.
+- **Tutor call (plan 007):** `POST /api/app/tutor/start` creates the ElevenLabs agent on
+  first use and returns a one-call token; the agent reports each answer to
+  `POST /api/tutor/answer`; `POST /api/app/tutor/end` closes the call. Needs
+  `ELEVENLABS_API_KEY` on the web service as well.
 - **App listening API:** `POST /api/app/events`, `GET /api/app/state`, `PUT /api/app/likes`,
   `GET /api/app/home` (suggestions), all with the device's Basic auth.
 - **Auth:** both endpoints require HTTP Basic auth over HTTPS. Feed credentials are separate
@@ -207,6 +211,8 @@ books/{bookId}/episodes/{n}.v{v}.mp3                   # version v > 1
 | `concepts` | id, chapter_id, name, summary |
 | `quiz_items` | id, chapter_id, concept_id, question, answer, rubric, difficulty, question_audio_key, answer_audio_key, prompt_version |
 | `review_logs` | id, user_id, quiz_item_id, rating (1–4), stability, difficulty, due_at, client_id, reviewed_at |
+| `tutor_calls` | id (the call's secret), user_id, quiz_item_ids, conversation_id, started_at, ended_at, duration_s, cost_usd, summary |
+| `app_config` | key, value — e.g. the tutor agent's id and version |
 | `voice_notes` | id, user_id, episode_id, position_s, audio_key, duration_s, transcript, status, client_id, recorded_at |
 
 Jobs live in pg-boss's own schema.

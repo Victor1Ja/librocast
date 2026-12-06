@@ -114,3 +114,20 @@ describe("adaptive queue", () => {
     expect(adaptiveTargetChars(14_000, 1)).toBe(3_000);
   });
 });
+
+describe("FSRS on the server", () => {
+  it("matches the app's scheduler: good, good, good → 3, 11, 35 days; again → 10 minutes", async () => {
+    const { review } = await import("@/lib/learning/fsrs");
+    let now = new Date("2026-01-01T00:00:00Z");
+    const days: number[] = [];
+    let s = null;
+    for (const g of [3, 3, 3] as const) {
+      s = review(s, g, now);
+      days.push(Math.round((s.due.getTime() - now.getTime()) / 86_400_000));
+      now = s.due;
+    }
+    expect(days).toEqual([3, 11, 35]);
+    const again = review(s, 1, now);
+    expect(again.due.getTime() - now.getTime()).toBe(10 * 60_000);
+  });
+});

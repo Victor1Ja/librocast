@@ -45,6 +45,9 @@ export default defineRailway(() => {
       ...shared,
       ADMIN_USERNAME: preserve(),
       ADMIN_PASSWORD: preserve(),
+      // The tutor call's token is minted while the app waits, so the web service needs the
+      // key too; a reference keeps one value, set once on the worker.
+      ELEVENLABS_API_KEY: "${{worker.ELEVENLABS_API_KEY}}",
     },
   });
 
