@@ -1,4 +1,4 @@
-import { and, desc, eq, gt, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { quizItems, reviewLogs, tutorCalls, type TutorCallResult, voiceProfiles } from "@/lib/db/schema";
 import { enqueueTutorProcess } from "@/lib/jobs/queue";
@@ -75,6 +75,8 @@ export async function moreTopics(callId: string) {
 
 /** How many earlier calls the tutor remembers. */
 const CALLS_REMEMBERED = 3;
+/** Shorter calls were hung up at the start: nothing to remember or list. */
+export const MIN_CALL_SECONDS = 60;
 
 /**
  * What the tutor should remember from the last calls: summary, what was left open, the
@@ -84,7 +86,7 @@ export async function callMemory(userId: string, language: string): Promise<stri
   const calls = await getDb()
     .select()
     .from(tutorCalls)
-    .where(and(eq(tutorCalls.userId, userId), isNotNull(tutorCalls.processedAt), isNotNull(tutorCalls.summary)))
+    .where(and(eq(tutorCalls.userId, userId), isNotNull(tutorCalls.processedAt), isNotNull(tutorCalls.summary), gte(tutorCalls.durationS, MIN_CALL_SECONDS)))
     .orderBy(desc(tutorCalls.startedAt))
     .limit(CALLS_REMEMBERED);
   if (calls.length === 0) return "This is the first call.";

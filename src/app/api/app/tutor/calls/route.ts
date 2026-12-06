@@ -1,7 +1,8 @@
-import { and, desc, eq, inArray, isNotNull } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, isNotNull } from "drizzle-orm";
 import { authenticateFeed } from "@/lib/auth/feed";
 import { getDb } from "@/lib/db/client";
 import { concepts, tutorCalls } from "@/lib/db/schema";
+import { MIN_CALL_SECONDS } from "@/lib/learning/tutor";
 
 /** Past tutor calls with their summary and topics, for the app; only calls already processed. */
 export async function GET(request: Request) {
@@ -11,7 +12,14 @@ export async function GET(request: Request) {
   const calls = await db
     .select()
     .from(tutorCalls)
-    .where(and(eq(tutorCalls.userId, auth.userId), isNotNull(tutorCalls.processedAt), isNotNull(tutorCalls.summary)))
+    .where(
+      and(
+        eq(tutorCalls.userId, auth.userId),
+        isNotNull(tutorCalls.processedAt),
+        isNotNull(tutorCalls.summary),
+        gte(tutorCalls.durationS, MIN_CALL_SECONDS),
+      ),
+    )
     .orderBy(desc(tutorCalls.startedAt))
     .limit(30);
   const ids = [...new Set(calls.flatMap((c) => c.results.map((r) => r.conceptId)))];

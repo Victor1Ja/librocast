@@ -55,9 +55,11 @@ export async function processTutorCall(callId: string): Promise<void> {
   const pending = call.conceptIds.filter((id) => !saved.has(id));
   const listenerSpoke = turns.some((t) => t.role === "user" && t.message?.trim());
 
-  let summary = details.analysis?.transcript_summary ?? null;
+  // ElevenLabs' own summary is in English and describes the agent; ours replaces it when the
+  // listener spoke, and a call where they never spoke has nothing to remember.
+  let summary: string | null = null;
   let memory: TutorCallMemory | null = null;
-  if (listenerSpoke && call.conceptIds.length > 0) {
+  if (listenerSpoke) {
     const planned = await db
       .select({ concept: concepts, chapter: chapters, book: books })
       .from(concepts)
