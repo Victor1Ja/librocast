@@ -9,6 +9,7 @@ export const QUEUES = {
   quiz: "chapter.quiz",
   transcribe: "note.transcribe",
   index: "source.index",
+  tutorProcess: "tutor.process",
 } as const;
 
 export type IngestJob = { bookId: string };
@@ -17,6 +18,7 @@ export type VoicesJob = { bookId: string };
 export type QuizJob = { chapterId: string };
 export type TranscribeJob = { noteId: string };
 export type IndexJob = { bookId: string };
+export type TutorProcessJob = { callId: string };
 
 /**
  * A worker killed mid-job (a deploy, a crash) stops sending heartbeats, so pg-boss retries the
@@ -66,6 +68,18 @@ export async function enqueueQuizzes(chapterIds: string[]): Promise<void> {
     QUEUES.quiz,
     chapterIds.map((chapterId) => ({ data: { chapterId } satisfies QuizJob, ...QUIZ_OPTIONS })),
   );
+}
+
+/** Retries every two minutes while ElevenLabs is still finishing the conversation. */
+export const TUTOR_PROCESS_OPTIONS = { retryLimit: 5, retryDelay: 120, expireInSeconds: 600, ...HEARTBEAT };
+
+/** One job per call: a hang-up and the sweep can both ask for it. */
+export async function enqueueTutorProcess(callId: string, delaySeconds = 60): Promise<void> {
+  await (await producer()).send(QUEUES.tutorProcess, { callId } satisfies TutorProcessJob, {
+    ...TUTOR_PROCESS_OPTIONS,
+    startAfter: delaySeconds,
+    singletonKey: `tutor:${callId}`,
+  });
 }
 
 export async function enqueueTranscribe(noteId: string): Promise<void> {

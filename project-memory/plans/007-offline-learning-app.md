@@ -169,6 +169,19 @@ over the books like the one in Integra, ready for articles, news and videos late
 - **Check:** `eval/rag-el-principe.ts` measures recall@3 on 19 questions with and without the
   reranker.
 
+## Calls that end early (built 2026-12-06)
+
+The first long call was cut at ElevenLabs' default 10 minutes, losing the topic in progress
+and the summary. The author asked for 20 minutes, for the tutor to close by saying it has
+another student waiting, and for every call to be processed however it ends.
+
+- **Agent version 4:** `max_duration_seconds` 1,200. The prompt sees the elapsed time
+  (`{{system__call_duration_secs}}`, updated every turn): no new topic after 17 minutes, then
+  "tengo otro alumno" and the goodbye. `record_result` also answers with `minutes_left`.
+- **After the call:** a `tutor.process` job reads the transcript from ElevenLabs; Claude rates
+  the topics that were discussed but not saved and writes a summary for the listener. Calls the
+  app never closed are found by their call id among the agent's conversations, from the tick.
+
 ## Phase 2 — after the trip
 
 - **Tutor call** (conversation mode) with ElevenLabs Agents (Swift SDK, Claude as LLM): recall

@@ -1,14 +1,15 @@
 import { and, eq, gt, inArray } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { quizItems, reviewLogs, tutorCalls, voiceProfiles } from "@/lib/db/schema";
-import { conversationDetails, conversationToken, ensureTutorAgent } from "@/lib/providers/agents";
+import { enqueueTutorProcess } from "@/lib/jobs/queue";
+import { conversationDetails, conversationToken, ensureTutorAgent, TUTOR_MAX_SECONDS } from "@/lib/providers/agents";
 import { defaultVoiceProfile, languageName } from "@/lib/voices";
 import { learnedConcepts, updateConcept } from "./concepts";
 import { type Rating, review } from "./fsrs";
 import { type Level, partnerFor, planCall } from "./mastery";
 import { latestReviews } from "./reviews";
 
-/** About eight topics is a ten-minute call. */
+/** About eight topics is a ten-minute call; more_topics adds more if time is left. */
 const TOPICS_PER_CALL = 8;
 /** A call left open longer than this can no longer record results. */
 const CALL_TTL_MS = 2 * 60 * 60_000;
@@ -115,10 +116,23 @@ export async function startTutorCall(userId: string) {
  * used, that question's schedule too, so the offline quiz and the call stay in step.
  */
 export async function recordTutorResult(callId: string, conceptId: string, rating: number, note: string | null, quizItemId: string | null) {
-  const db = getDb();
   const call = await openCall(callId);
-  if (!call || !call.conceptIds.includes(conceptId)) return false;
-  const now = new Date();
+  if (!call || !call.conceptIds.includes(conceptId)) return null;
+  await applyTutorResult(call, conceptId, rating, note, quizItemId, new Date());
+  return { minutesLeft: Math.max(0, Math.round((call.startedAt.getTime() + TUTOR_MAX_SECONDS * 1000 - Date.now()) / 60_000)) };
+}
+
+/** Moves the concept's card, and the guide question's schedule when one was used. */
+export async function applyTutorResult(
+  call: typeof tutorCalls.$inferSelect,
+  conceptId: string,
+  rating: number,
+  note: string | null,
+  quizItemId: string | null,
+  now: Date,
+) {
+  const db = getDb();
+  const callId = call.id;
   await updateConcept(call.userId, conceptId, rating, now, note?.trim() || null);
   if (quizItemId && call.quizItemIds.includes(quizItemId)) {
     const g = Math.min(4, Math.max(1, Math.round(rating))) as Rating;
@@ -143,10 +157,12 @@ export async function recordTutorResult(callId: string, conceptId: string, ratin
       })
       .onConflictDoNothing();
   }
-  return true;
 }
 
-/** Called by the app on hang-up: links the conversation and keeps its length, cost and summary. */
+/**
+ * Called by the app on hang-up: links the conversation and keeps its length and cost. The
+ * transcript is read a minute later by a worker job, once ElevenLabs has finished with it.
+ */
 export async function endTutorCall(userId: string, callId: string, conversationId: string | null) {
   const db = getDb();
   const [call] = await db.select().from(tutorCalls).where(and(eq(tutorCalls.id, callId), eq(tutorCalls.userId, userId)));
@@ -160,7 +176,7 @@ export async function endTutorCall(userId: string, callId: string, conversationI
       endedAt: new Date(),
       durationS: details?.metadata?.call_duration_secs ?? null,
       costUsd: details?.metadata?.cost_fiat !== undefined ? details.metadata.cost_fiat.toFixed(4) : null,
-      summary: details?.analysis?.transcript_summary ?? null,
     })
     .where(eq(tutorCalls.id, callId));
+  await enqueueTutorProcess(callId);
 }

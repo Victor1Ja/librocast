@@ -6,7 +6,10 @@ import { appConfig } from "@/lib/db/schema";
 import { env } from "@/lib/env";
 
 /** Bump when prompts/tutor.md or the agent's settings change; the next call recreates the agent. */
-export const TUTOR_AGENT_VERSION = "3";
+export const TUTOR_AGENT_VERSION = "4";
+
+/** ElevenLabs cuts the call here; the prompt has the agent close a few minutes before. */
+export const TUTOR_MAX_SECONDS = 20 * 60;
 
 const API = "https://api.elevenlabs.io";
 
@@ -129,6 +132,7 @@ export async function ensureTutorAgent(voiceId: string): Promise<string> {
         },
       },
       tts: { voice_id: voiceId, model_id: "eleven_v4_turbo" },
+      conversation: { max_duration_seconds: TUTOR_MAX_SECONDS },
     },
     // Only this server can start a call: the app gets a short-lived token per call.
     platform_settings: { auth: { enable_auth: true } },
@@ -144,10 +148,33 @@ export async function conversationToken(agentId: string): Promise<string> {
   return result.token;
 }
 
+export type ConversationDetails = {
+  status: string;
+  metadata?: { call_duration_secs?: number; cost_fiat?: number; termination_reason?: string };
+  analysis?: { transcript_summary?: string };
+  transcript?: {
+    role: "agent" | "user";
+    message: string | null;
+    time_in_call_secs?: number;
+    tool_calls?: { tool_name: string; params_as_json: string }[];
+    tool_results?: { tool_name: string; is_error: boolean }[];
+  }[];
+  conversation_initiation_client_data?: { dynamic_variables?: Record<string, unknown> };
+};
+
 export async function conversationDetails(conversationId: string) {
-  return call<{
-    status: string;
-    metadata?: { call_duration_secs?: number; cost_fiat?: number };
-    analysis?: { transcript_summary?: string };
-  }>("GET", `/v1/convai/conversations/${encodeURIComponent(conversationId)}`);
+  return call<ConversationDetails>("GET", `/v1/convai/conversations/${encodeURIComponent(conversationId)}`);
+}
+
+/** Conversations of the tutor agent started after a time, newest first (one page is plenty). */
+export async function recentConversations(since: Date): Promise<{ conversation_id: string }[]> {
+  const agentId = await config("tutor_agent_id");
+  if (!agentId) return [];
+  const query = new URLSearchParams({
+    agent_id: agentId,
+    call_start_after_unix: String(Math.floor(since.getTime() / 1000) - 60),
+    page_size: "30",
+  });
+  const result = await call<{ conversations: { conversation_id: string }[] }>("GET", `/v1/convai/conversations?${query}`);
+  return result.conversations;
 }

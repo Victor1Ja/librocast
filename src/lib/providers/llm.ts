@@ -213,6 +213,40 @@ export async function writeQuiz(req: {
   return { bank, usage: { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens } };
 }
 
+export const CallReview = z.object({
+  results: z.array(
+    z.object({
+      concept_id: z.string(),
+      rating: z.number().int().min(1).max(4),
+      note: z.string(),
+      quiz_item_id: z.string(),
+    }),
+  ),
+  summary: z.string(),
+});
+export type CallReview = z.infer<typeof CallReview>;
+
+/** Reads a finished tutor call: results for topics the tutor did not save, and a summary. */
+export async function reviewCall(req: {
+  topics: string;
+  saved: string;
+  transcript: string;
+  language: string;
+}): Promise<{ review: CallReview; usage: DialogueResult["usage"] }> {
+  const { LLM_MODEL } = env();
+  const response = await client().beta.messages.parse({
+    model: LLM_MODEL,
+    max_tokens: 3000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    output_config: { effort: "low", format: betaZodOutputFormat(CallReview) },
+    system: fill("tutor-review", { topics: req.topics, saved: req.saved, language: req.language }),
+    messages: [{ role: "user", content: `<transcript>\n${req.transcript}\n</transcript>` }],
+  });
+  if (response.stop_reason === "refusal" || !response.parsed_output) throw new Error("The call review came back empty.");
+  return { review: response.parsed_output, usage: { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens } };
+}
+
 export function splitSections(text: string, size = SECTION_CHARS): string[] {
   if (text.length <= size) return [text];
   const sections: string[] = [];

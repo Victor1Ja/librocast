@@ -1,0 +1,1 @@
+ALTER TABLE "tutor_calls" ADD COLUMN "processed_at" timestamp with time zone;

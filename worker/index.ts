@@ -16,11 +16,15 @@ import {
   TICK_OPTIONS,
   TRANSCRIBE_OPTIONS,
   type TranscribeJob,
+  enqueueTutorProcess,
+  TUTOR_PROCESS_OPTIONS,
+  type TutorProcessJob,
   VOICES_OPTIONS,
   type VoicesJob,
 } from "../src/lib/jobs/queue";
 import { transcribeNote } from "../src/lib/learning/notes";
 import { generateQuiz } from "../src/lib/learning/quiz";
+import { callsToProcess, processTutorCall } from "../src/lib/learning/tutor-review";
 import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/lib/db/client";
 import { chapters } from "../src/lib/db/schema";
@@ -49,6 +53,7 @@ async function main() {
     [QUEUES.quiz, QUIZ_OPTIONS],
     [QUEUES.transcribe, TRANSCRIBE_OPTIONS],
     [QUEUES.index, INDEX_OPTIONS],
+    [QUEUES.tutorProcess, TUTOR_PROCESS_OPTIONS],
   ] as const;
   for (const [name, options] of queues) {
     await boss.createQueue(name, options);
@@ -78,6 +83,8 @@ async function main() {
   });
   await boss.work(QUEUES.tick, async () => {
     await recoverInterrupted(boss);
+    // Calls the app never closed (crash, no signal) are processed here instead of on hang-up.
+    for (const callId of await callsToProcess()) await enqueueTutorProcess(callId, 0);
     const queued = await runTick();
     if (queued.length > 0) {
       console.log(`schedule queued ${queued.length} chapters`);
@@ -94,6 +101,10 @@ async function main() {
   });
   await boss.work<TranscribeJob>(QUEUES.transcribe, async ([job]) => {
     await transcribeNote(job.data.noteId);
+  });
+  await boss.work<TutorProcessJob>(QUEUES.tutorProcess, async ([job]) => {
+    console.log(`process tutor call ${job.data.callId}`);
+    await processTutorCall(job.data.callId);
   });
   await boss.work<IndexJob>(QUEUES.index, async ([job]) => {
     console.log(`index ${job.data.bookId}`);

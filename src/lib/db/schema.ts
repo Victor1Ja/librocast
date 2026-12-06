@@ -401,6 +401,8 @@ export const tutorCalls = pgTable(
     durationS: integer("duration_s"),
     costUsd: numeric("cost_usd", { precision: 10, scale: 4 }),
     summary: text("summary"),
+    // Set once the transcript has been read after the call, however the call ended.
+    processedAt: timestamp("processed_at", { withTimezone: true }),
   },
   (t) => [index("tutor_calls_user_idx").on(t.userId, t.startedAt)],
 );

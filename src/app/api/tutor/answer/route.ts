@@ -19,6 +19,8 @@ export async function POST(request: Request) {
   const parsed = Body.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ ok: false, error: "Invalid answer." }, { status: 400 });
   const d = parsed.data;
-  const ok = await recordTutorResult(d.call_id, d.concept_id, d.rating, d.note ?? null, d.quiz_item_id || null);
-  return Response.json({ ok }, { status: ok ? 200 : 404 });
+  const saved = await recordTutorResult(d.call_id, d.concept_id, d.rating, d.note ?? null, d.quiz_item_id || null);
+  if (!saved) return Response.json({ ok: false }, { status: 404 });
+  // The agent also sees the time in its prompt; this is a second reminder after each topic.
+  return Response.json({ ok: true, minutes_left: saved.minutesLeft });
 }
