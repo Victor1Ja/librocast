@@ -122,6 +122,11 @@ offline) for the trip, and a **tutor call** at home, hands-free, with no touchin
   default). During the call an AirPods press hangs up.
 - **Requires:** the ElevenLabs key's Agents permissions, and the key on the web service (a
   Railway reference to the worker's).
+- **Checked 2026-12-06 in production from the simulator:** agent and tools created, three
+  questions picked, call connected and the tutor spoke; a 22-second call cost $0.037 (about
+  $0.10 a minute). The app asks for the microphone itself before the SDK does, because
+  SDK 4.0.0 crashes when the first permission prompt answers on a background queue. The
+  answer webhook has not been exercised by a real conversation yet.
 
 ## Phase 2 — after the trip
 

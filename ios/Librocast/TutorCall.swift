@@ -1,4 +1,5 @@
 import AppIntents
+import AVFoundation
 import Combine
 import ElevenLabs
 import SwiftUI
@@ -53,6 +54,11 @@ final class TutorCall: ObservableObject {
         self.player = player
         self.afterCall = afterCall
         if player.isPlaying { player.togglePlayPause() }
+        // Ask for the microphone here first: the SDK's own request (v4.0.0) crashes the app when
+        // the system prompt answers on a background queue; once granted, its check returns at once.
+        guard await AVAudioApplication.requestRecordPermission() else {
+            return await finish("Permite el micrófono en Ajustes → librocast para hablar con el tutor.")
+        }
         // The server picks questions from what it knows was heard; send what this phone heard first.
         await sync.flush()
 
