@@ -140,3 +140,18 @@ describe("voice block joins", () => {
     expect(blockKey(b, "m", "es")).not.toBe(blockKey(b, "m", "es", ctx));
   });
 });
+
+describe("rag chunking", () => {
+  it("keeps fragments under the limit, splits long paragraphs and overlaps", async () => {
+    const { chunkText } = await import("@/lib/rag/chunk");
+    const para = (n: number, word: string) => Array.from({ length: n }, (_, i) => `${word}${i}.`).join(" ");
+    const text = [para(80, "uno"), para(80, "dos"), para(400, "tres")].join("\n\n");
+    const chunks = chunkText(text, 600, 60);
+    expect(chunks.length).toBeGreaterThan(3);
+    for (const c of chunks) expect(c.length).toBeLessThanOrEqual(600 + 60 + 2);
+    // Each later fragment begins with the end of the one before.
+    const lastWord = chunks[0].trim().split(" ").at(-1) ?? "";
+    expect(chunks[1].slice(0, 80)).toContain(lastWord);
+    expect(chunkText("corto")).toEqual(["corto"]);
+  });
+});

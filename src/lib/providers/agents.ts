@@ -6,7 +6,7 @@ import { appConfig } from "@/lib/db/schema";
 import { env } from "@/lib/env";
 
 /** Bump when prompts/tutor.md or the agent's settings change; the next call recreates the agent. */
-export const TUTOR_AGENT_VERSION = "2";
+export const TUTOR_AGENT_VERSION = "3";
 
 const API = "https://api.elevenlabs.io";
 
@@ -53,29 +53,59 @@ export async function ensureTutorAgent(voiceId: string): Promise<string> {
   if (existing && (await config("tutor_agent_version")) === TUTOR_AGENT_VERSION) return existing;
 
   const base = env().LIBROCAST_BASE_URL;
-  const recordTool = await call<{ id: string }>("POST", "/v1/convai/tools", {
-    tool_config: {
-      type: "webhook",
-      name: "record_result",
-      description: "Save how the listener did on one topic, right after it is settled.",
-      api_schema: {
-        url: `${base}/api/tutor/answer`,
-        method: "POST",
-        request_body_schema: {
-          type: "object",
-          required: ["call_id", "concept_id", "rating"],
-          properties: {
-            // Filled from the call's dynamic variable, never by the model (ElevenLabs allows no description here).
-            call_id: { type: "string", dynamic_variable: "call_id" },
-            concept_id: { type: "string", description: "The concept id of the topic just settled" },
-            rating: { type: "integer", description: "1 could not recall, 2 with hints or partial, 3 correct, 4 easy and could apply or connect" },
-            note: { type: "string", description: "What the listener missed or confused, a few words in English; empty if nothing" },
-            quiz_item_id: { type: "string", description: "The guide question's quiz item id, if one was used" },
+  // Every webhook gets the call id from the conversation's dynamic variable, never from the model.
+  const webhook = (name: string, description: string, path: string, required: string[], properties: Record<string, object>) =>
+    call<{ id: string }>("POST", "/v1/convai/tools", {
+      tool_config: {
+        type: "webhook",
+        name,
+        description,
+        api_schema: {
+          url: `${base}${path}`,
+          method: "POST",
+          request_body_schema: {
+            type: "object",
+            required: ["call_id", ...required],
+            // ElevenLabs allows no description on a property filled from a dynamic variable.
+            properties: { call_id: { type: "string", dynamic_variable: "call_id" }, ...properties },
           },
         },
       },
-    },
+    });
+  const recordTool = await webhook("record_result", "Save how the listener did on one topic, right after it is settled.", "/api/tutor/answer", ["concept_id", "rating"], {
+    concept_id: { type: "string", description: "The concept id of the topic just settled" },
+    rating: { type: "integer", description: "1 could not recall, 2 with hints or partial, 3 correct, 4 easy and could apply or connect" },
+    note: { type: "string", description: "What the listener missed or confused, a few words in English; empty if nothing" },
+    quiz_item_id: { type: "string", description: "The guide question's quiz item id, if one was used" },
   });
+  const searchTool = await webhook(
+    "search_book",
+    "Search the text of the listener's books for a passage: to quote the author, check a detail, or answer a question about the book.",
+    "/api/tutor/search",
+    ["query"],
+    { query: { type: "string", description: "What to look for, in the book's language, as a short phrase or question" } },
+  );
+  const historyTool = await webhook(
+    "concept_history",
+    "How the listener has done on a concept before: level, past answers and the last mistake.",
+    "/api/tutor/history",
+    ["concept_id"],
+    { concept_id: { type: "string", description: "The concept id from the topic list" } },
+  );
+  const moreTool = await webhook(
+    "more_topics",
+    "Get more topics when the listener wants to keep going after the planned ones.",
+    "/api/tutor/more",
+    [],
+    {},
+  );
+  const noteTool = await webhook(
+    "save_note",
+    "Save a note the listener asks to keep, or an idea of theirs worth keeping, in their words.",
+    "/api/tutor/note",
+    ["text"],
+    { text: { type: "string", description: "The note, in the listener's language" } },
+  );
   const endTool = await call<{ id: string }>("POST", "/v1/convai/tools", {
     tool_config: {
       type: "client",
@@ -92,7 +122,11 @@ export async function ensureTutorAgent(voiceId: string): Promise<string> {
       agent: {
         first_message: "{{first_message}}",
         language: "es",
-        prompt: { prompt, llm: "claude-sonnet-5-5", tool_ids: [recordTool.id, endTool.id] },
+        prompt: {
+          prompt,
+          llm: "claude-sonnet-5-5",
+          tool_ids: [recordTool.id, searchTool.id, historyTool.id, moreTool.id, noteTool.id, endTool.id],
+        },
       },
       tts: { voice_id: voiceId, model_id: "eleven_v4_turbo" },
     },

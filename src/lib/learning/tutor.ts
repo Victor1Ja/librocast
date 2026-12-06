@@ -19,6 +19,59 @@ const GOAL: Record<Level, string> = {
   solid: "apply to a new case or connect",
 };
 
+type Learned = Awaited<ReturnType<typeof learnedConcepts>>;
+
+/** The prompt text for a list of topics, numbered from `from`, with up to two guide questions each. */
+async function topicBrief(plan: ReturnType<typeof planCall>, learned: Learned, from: number) {
+  const guide = await getDb().select().from(quizItems).where(inArray(quizItems.conceptId, plan.map((p) => p.id)));
+  const brief = plan
+    .map((p, i) => {
+      const l = learned.find((x) => x.concept.id === p.id)!;
+      const questions = guide
+        .filter((q) => q.conceptId === p.id)
+        .slice(0, 2)
+        .map((q) => `- (quiz item id: ${q.id}) ${q.question} | Reference: ${q.answer} | Must contain: ${q.rubric}`)
+        .join("\n");
+      const partnerId = p.level === "solid" || p.reason === "deepen" ? partnerFor(p.id, learned.map((x) => x.candidate)) : null;
+      const partner = partnerId ? learned.find((x) => x.concept.id === partnerId) : null;
+      return [
+        `Topic ${from + i} (concept id: ${p.id}; book: ${l.book.title}; chapter: ${l.chapter.title}; level: ${p.level}; goal: ${GOAL[p.level]})`,
+        `Idea: ${l.concept.name} — ${l.concept.summary}`,
+        l.lastNote ? `Last time: ${l.lastNote}` : null,
+        questions ? `Guide questions:\n${questions}` : null,
+        partner ? `Connect with: ${partner.concept.name} — ${partner.concept.summary} (${partner.book.title}, ${partner.chapter.title})` : null,
+      ]
+        .filter(Boolean)
+        .join("\n");
+    })
+    .join("\n\n");
+  return { brief, guideIds: guide.filter((g) => plan.some((p) => p.id === g.conceptId)).map((g) => g.id) };
+}
+
+/** A call still open (two hours), or null; every tool the agent calls goes through this. */
+export async function openCall(callId: string) {
+  const [call] = await getDb()
+    .select()
+    .from(tutorCalls)
+    .where(and(eq(tutorCalls.id, callId), gt(tutorCalls.startedAt, new Date(Date.now() - CALL_TTL_MS))));
+  return call ?? null;
+}
+
+/** The agent's more_topics tool: four more topics by the same policy, skipping those already covered. */
+export async function moreTopics(callId: string) {
+  const call = await openCall(callId);
+  if (!call) return null;
+  const learned = (await learnedConcepts(call.userId)).filter((l) => !call.conceptIds.includes(l.concept.id));
+  const plan = planCall(learned.map((l) => l.candidate), 4);
+  if (plan.length === 0) return { brief: "There is nothing else learned to review today.", count: 0 };
+  const { brief, guideIds } = await topicBrief(plan, learned, call.conceptIds.length + 1);
+  await getDb()
+    .update(tutorCalls)
+    .set({ conceptIds: [...call.conceptIds, ...plan.map((p) => p.id)], quizItemIds: [...call.quizItemIds, ...guideIds] })
+    .where(eq(tutorCalls.id, callId));
+  return { brief, count: plan.length };
+}
+
 /**
  * Picks the call's topics from everything learned (planCall: at risk, new, solid to deepen,
  * interleaved) and starts an ElevenLabs conversation about them.
@@ -31,29 +84,7 @@ export async function startTutorCall(userId: string) {
   if (plan.length === 0) return null;
 
   const conceptIds = plan.map((p) => p.id);
-  const guide = await db.select().from(quizItems).where(inArray(quizItems.conceptId, conceptIds));
-  const brief = plan
-    .map((p, i) => {
-      const l = learned.find((x) => x.concept.id === p.id)!;
-      const questions = guide
-        .filter((q) => q.conceptId === p.id)
-        .slice(0, 2)
-        .map((q) => `- (quiz item id: ${q.id}) ${q.question} | Reference: ${q.answer} | Must contain: ${q.rubric}`)
-        .join("\n");
-      const partnerId = p.level === "solid" || p.reason === "deepen" ? partnerFor(p.id, learned.map((x) => x.candidate)) : null;
-      const partner = partnerId ? learned.find((x) => x.concept.id === partnerId) : null;
-      return [
-        `Topic ${i + 1} (concept id: ${p.id}; book: ${l.book.title}; chapter: ${l.chapter.title}; level: ${p.level}; goal: ${GOAL[p.level]})`,
-        `Idea: ${l.concept.name} — ${l.concept.summary}`,
-        l.lastNote ? `Last time: ${l.lastNote}` : null,
-        questions ? `Guide questions:\n${questions}` : null,
-        partner ? `Connect with: ${partner.concept.name} — ${partner.concept.summary} (${partner.book.title}, ${partner.chapter.title})` : null,
-      ]
-        .filter(Boolean)
-        .join("\n");
-    })
-    .join("\n\n");
-
+  const { brief, guideIds } = await topicBrief(plan, learned, 1);
   const first = learned.find((x) => x.concept.id === plan[0].id)!;
   const bookTitles = [...new Set(plan.map((p) => learned.find((x) => x.concept.id === p.id)!.book.title))];
   const language = languageName(first.book.language);
@@ -65,7 +96,7 @@ export async function startTutorCall(userId: string) {
 
   const [call] = await db
     .insert(tutorCalls)
-    .values({ userId, quizItemIds: guide.map((g) => g.id), conceptIds })
+    .values({ userId, quizItemIds: guideIds, conceptIds })
     .returning({ id: tutorCalls.id });
   const firstMessage =
     language === "Spanish"
@@ -85,7 +116,7 @@ export async function startTutorCall(userId: string) {
  */
 export async function recordTutorResult(callId: string, conceptId: string, rating: number, note: string | null, quizItemId: string | null) {
   const db = getDb();
-  const [call] = await db.select().from(tutorCalls).where(and(eq(tutorCalls.id, callId), gt(tutorCalls.startedAt, new Date(Date.now() - CALL_TTL_MS))));
+  const call = await openCall(callId);
   if (!call || !call.conceptIds.includes(conceptId)) return false;
   const now = new Date();
   await updateConcept(call.userId, conceptId, rating, now, note?.trim() || null);

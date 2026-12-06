@@ -150,6 +150,25 @@ talk about and an estimate of how well each piece is held.
   concept (and the guide question's schedule when one was used).
 - **Seen:** web `/progress` (per book, level and recall); app Repaso → "Tu progreso".
 
+## Tutor tools and source search (built 2026-12-06)
+
+The author asked that the tutor read and write on the server during the call, and for a search
+over the books like the one in Integra, ready for articles, news and videos later.
+
+- **Agent version 3** adds webhook tools besides `record_result`: `search_book` (three
+  passages with chapter), `concept_history` (level, recall today, last note, recent answers),
+  `more_topics` (four more topics when the eight run out) and `save_note` (a note the author
+  dictates, shown in Notas). The prompt asks for a short filler line before each tool.
+- **Search** follows what worked in Integra: fragments by section with the book and chapter
+  as context in the embedded text, one card per source, dense search of 20 then a reranker;
+  no full-text hybrid (it lowered recall there). Voyage (`voyage-4`, `rerank-2.5`), chosen by
+  the author; indexing costs about $0.01 per book.
+- **Source-agnostic:** `sources` has a `kind`; books are the only kind for now. Articles,
+  news, YouTube transcripts and free topics are the next plan, together with a memory of what
+  each call talked about.
+- **Check:** `eval/rag-el-principe.ts` measures recall@3 on 19 questions with and without the
+  reranker.
+
 ## Phase 2 — after the trip
 
 - **Tutor call** (conversation mode) with ElevenLabs Agents (Swift SDK, Claude as LLM): recall

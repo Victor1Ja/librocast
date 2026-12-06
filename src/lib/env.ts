@@ -31,6 +31,10 @@ const schema = z.object({
   ELEVENLABS_API_KEY: optional,
   ELEVENLABS_MODEL: z.string().default("eleven_v4"),
   ELEVENLABS_USD_PER_1K_CREDITS: z.coerce.number().nonnegative().default(0.2),
+  // Book search for the tutor (RAG): Voyage embeddings and reranker.
+  VOYAGE_API_KEY: optional,
+  VOYAGE_EMBED_MODEL: z.string().default("voyage-4"),
+  VOYAGE_RERANK_MODEL: z.string().default("rerank-2.5"),
   WORKER_CONCURRENCY: z.coerce.number().int().positive().default(1),
   MAX_UPLOAD_MB: z.coerce.number().int().positive().default(100),
 });

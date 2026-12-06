@@ -6,6 +6,8 @@ import { env } from "../src/lib/env";
 import {
   GENERATE_OPTIONS,
   type GenerateJob,
+  INDEX_OPTIONS,
+  type IndexJob,
   INGEST_OPTIONS,
   type IngestJob,
   QUEUES,
@@ -23,6 +25,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/lib/db/client";
 import { chapters } from "../src/lib/db/schema";
 import { designBookVoices, generateChapter, ingestBook, refreshBookStatus } from "../src/lib/pipeline/jobs";
+import { booksToIndex, indexBook } from "../src/lib/rag/index-source";
 import { runTick } from "../src/lib/schedule/tick";
 
 async function main() {
@@ -45,6 +48,7 @@ async function main() {
     [QUEUES.voices, VOICES_OPTIONS],
     [QUEUES.quiz, QUIZ_OPTIONS],
     [QUEUES.transcribe, TRANSCRIBE_OPTIONS],
+    [QUEUES.index, INDEX_OPTIONS],
   ] as const;
   for (const [name, options] of queues) {
     await boss.createQueue(name, options);
@@ -58,6 +62,8 @@ async function main() {
   await boss.work<IngestJob>(QUEUES.ingest, async ([job]) => {
     console.log(`ingest ${job.data.bookId}`);
     await ingestBook(job.data.bookId);
+    // The tutor can search a book as soon as its chapters exist.
+    await boss.send(QUEUES.index, { bookId: job.data.bookId } satisfies IndexJob, INDEX_OPTIONS);
   });
   await boss.work<GenerateJob>(QUEUES.generate, { localConcurrency: WORKER_CONCURRENCY }, async ([job]) => {
     console.log(`generate chapter ${job.data.chapterId}`);
@@ -89,6 +95,16 @@ async function main() {
   await boss.work<TranscribeJob>(QUEUES.transcribe, async ([job]) => {
     await transcribeNote(job.data.noteId);
   });
+  await boss.work<IndexJob>(QUEUES.index, async ([job]) => {
+    console.log(`index ${job.data.bookId}`);
+    await indexBook(job.data.bookId);
+  });
+  // Books uploaded before search existed, or embedded with another model, are indexed now.
+  if (env().VOYAGE_API_KEY) {
+    for (const bookId of await booksToIndex()) {
+      await boss.send(QUEUES.index, { bookId } satisfies IndexJob, { ...INDEX_OPTIONS, singletonKey: `index:${bookId}` });
+    }
+  }
   console.log("worker ready");
 
   // Railway waits RAILWAY_DEPLOYMENT_DRAINING_SECONDS between SIGTERM and SIGKILL; running jobs

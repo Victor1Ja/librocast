@@ -38,7 +38,11 @@ export default async function NotesPage() {
               <span>{minutes(note.durationS)}</span>
             </div>
             <p>{note.status === "transcribed" ? note.transcript || "(silence)" : note.status === "failed" ? "Could not transcribe." : "Transcribing…"}</p>
-            <audio controls preload="none" src={`/notes-audio/${note.id}.m4a`} />
+            {note.audioKey ? (
+              <audio controls preload="none" src={`/notes-audio/${note.id}.m4a`} />
+            ) : (
+              <span className="small muted">Saved by the tutor during a call</span>
+            )}
           </section>
         ))}
       </div>

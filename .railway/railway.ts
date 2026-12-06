@@ -30,6 +30,7 @@ export default defineRailway(() => {
     "!/*.md",
     "!/LICENSE",
     "!/tests/**",
+    "!/eval/**",
     "!/.railway/**",
     "!/.github/**",
     "!/ios/**",
@@ -48,6 +49,8 @@ export default defineRailway(() => {
       // The tutor call's token is minted while the app waits, so the web service needs the
       // key too; a reference keeps one value, set once on the worker.
       ELEVENLABS_API_KEY: "${{worker.ELEVENLABS_API_KEY}}",
+      // The tutor's book search runs while the call waits; one value, set on the worker.
+      VOYAGE_API_KEY: "${{worker.VOYAGE_API_KEY}}",
     },
   });
 
@@ -64,6 +67,7 @@ export default defineRailway(() => {
       RAILWAY_DEPLOYMENT_DRAINING_SECONDS: "900",
       ANTHROPIC_API_KEY: preserve(),
       ELEVENLABS_API_KEY: preserve(),
+      VOYAGE_API_KEY: preserve(),
     },
   });
 

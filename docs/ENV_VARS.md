@@ -31,6 +31,9 @@ variables. For local development copy `.env.example` to `.env`. See
 | `ANTHROPIC_API_KEY` | worker | — | User's own key; set on the `worker` service |
 | `TTS_PROVIDER` | no | `elevenlabs` | Only `elevenlabs` is implemented |
 | `ELEVENLABS_API_KEY` | worker | — | User's own key; set on the `worker` service |
+| `VOYAGE_API_KEY` | worker | — | User's own key for embeddings and rerank (source search); set on the `worker` service, referenced by `web`. Without it nothing is indexed and the tutor's `search_book` says search is unavailable |
+| `VOYAGE_EMBED_MODEL` | no | `voyage-4` | Embedding model (1024 dimensions); stored per chunk, so a change re-indexes |
+| `VOYAGE_RERANK_MODEL` | no | `rerank-2.5` | Reranker applied to the nearest fragments |
 | `ELEVENLABS_MODEL` | no | `eleven_v4` | Model for `text-to-dialogue` (ElevenLabs recommends v4 for dialogue; `eleven_v3` still works) |
 | `ELEVENLABS_USD_PER_1K_CREDITS` | no | `0.20` | Price of 1,000 ElevenLabs credits on your plan (about $0.165–0.20). Turns voice (1 credit/character), sound effects (40/second) and music (about 900/minute) into the dollar estimate and the cost ledger |
 | `WORKER_CONCURRENCY` | no | `1` | Parallel pipeline jobs |

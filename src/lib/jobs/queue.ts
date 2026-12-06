@@ -8,6 +8,7 @@ export const QUEUES = {
   voices: "book.voices",
   quiz: "chapter.quiz",
   transcribe: "note.transcribe",
+  index: "source.index",
 } as const;
 
 export type IngestJob = { bookId: string };
@@ -15,6 +16,7 @@ export type GenerateJob = { chapterId: string };
 export type VoicesJob = { bookId: string };
 export type QuizJob = { chapterId: string };
 export type TranscribeJob = { noteId: string };
+export type IndexJob = { bookId: string };
 
 /**
  * A worker killed mid-job (a deploy, a crash) stops sending heartbeats, so pg-boss retries the
@@ -55,6 +57,7 @@ export async function enqueueIngest(bookId: string): Promise<void> {
 export const VOICES_OPTIONS = { retryLimit: 2, retryDelay: 60, expireInSeconds: 600, ...HEARTBEAT };
 
 export const QUIZ_OPTIONS = { retryLimit: 4, retryDelay: 30, retryBackoff: true, expireInSeconds: 1800, ...HEARTBEAT };
+export const INDEX_OPTIONS = { retryLimit: 3, retryDelay: 60, retryBackoff: true, expireInSeconds: 1800, ...HEARTBEAT };
 export const TRANSCRIBE_OPTIONS = { retryLimit: 3, retryDelay: 60, expireInSeconds: 600, ...HEARTBEAT };
 
 export async function enqueueQuizzes(chapterIds: string[]): Promise<void> {

@@ -8,7 +8,7 @@ import { getBytes } from "@/lib/storage/s3";
 export async function transcribeNote(noteId: string): Promise<void> {
   const db = getDb();
   const [note] = await db.select().from(voiceNotes).where(eq(voiceNotes.id, noteId));
-  if (!note || note.status === "transcribed") return;
+  if (!note || note.status === "transcribed" || !note.audioKey) return;
   const { ELEVENLABS_API_KEY } = env();
   if (!ELEVENLABS_API_KEY) throw new Error("ELEVENLABS_API_KEY is not set on the worker service.");
   const audio = await getBytes(note.audioKey);

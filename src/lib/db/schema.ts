@@ -13,6 +13,7 @@ import {
   timestamp,
   uniqueIndex,
   uuid,
+  vector,
 } from "drizzle-orm/pg-core";
 
 const id = () => uuid("id").primaryKey().defaultRandom();
@@ -361,7 +362,8 @@ export const voiceNotes = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     episodeId: uuid("episode_id").references(() => episodes.id, { onDelete: "set null" }),
     positionS: integer("position_s"),
-    audioKey: text("audio_key").notNull(),
+    // Null for notes the tutor saved from a call: they are text only.
+    audioKey: text("audio_key"),
     durationS: integer("duration_s").notNull().default(0),
     transcript: text("transcript"),
     status: text("status", { enum: ["uploaded", "transcribed", "failed"] }).notNull().default("uploaded"),
@@ -426,4 +428,59 @@ export const conceptMastery = pgTable(
     lastNote: text("last_note"),
   },
   (t) => [primaryKey({ columns: [t.userId, t.conceptId] })],
+);
+
+/**
+ * Anything the listener learns from (plan 008): a book today; articles, news, videos or a free
+ * topic later. Its fragments are what the tutor searches.
+ */
+export const sources = pgTable(
+  "sources",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["book", "article", "news", "video", "topic"] }).notNull(),
+    bookId: uuid("book_id").references(() => books.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    author: text("author"),
+    language: text("language"),
+    url: text("url"),
+    // Set when every fragment is embedded with `embeddingModel`; changing the model re-indexes.
+    indexedAt: timestamp("indexed_at", { withTimezone: true }),
+    embeddingModel: text("embedding_model"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("sources_user_idx").on(t.userId), uniqueIndex("sources_book_idx").on(t.bookId)],
+);
+
+export const EMBEDDING_DIMENSIONS = 1024;
+
+/** Searchable fragments of a source, each in its section (chapter, article section, video segment). */
+export const ragChunks = pgTable(
+  "rag_chunks",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    sourceId: uuid("source_id")
+      .notNull()
+      .references(() => sources.id, { onDelete: "cascade" }),
+    chapterId: uuid("chapter_id").references(() => chapters.id, { onDelete: "cascade" }),
+    sectionIndex: integer("section_index").notNull(),
+    sectionTitle: text("section_title").notNull(),
+    chunkIndex: integer("chunk_index").notNull(),
+    // "card": one per source, a summary that answers "what is this book about" questions.
+    kind: text("kind", { enum: ["text", "card"] }).notNull().default("text"),
+    content: text("content").notNull(),
+    embedding: vector("embedding", { dimensions: EMBEDDING_DIMENSIONS }).notNull(),
+    embeddingModel: text("embedding_model").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    index("rag_chunks_user_source_idx").on(t.userId, t.sourceId),
+    index("rag_chunks_embedding_idx").using("hnsw", t.embedding.op("vector_cosine_ops")),
+  ],
 );

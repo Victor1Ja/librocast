@@ -181,8 +181,16 @@ books/{bookId}/episodes/{n}.v{v}.mp3                   # version v > 1
   `POST /api/app/notes` takes voice notes, transcribed by a `note.transcribe` job.
 - **Tutor call (plan 007):** `POST /api/app/tutor/start` creates the ElevenLabs agent on
   first use and returns a one-call token; the agent reports each answer to
-  `POST /api/tutor/answer`; `POST /api/app/tutor/end` closes the call. Needs
-  `ELEVENLABS_API_KEY` on the web service as well.
+  `POST /api/tutor/answer`; `POST /api/app/tutor/end` closes the call. During the call the
+  agent can also read: `/api/tutor/search` (book passages), `/api/tutor/history` (how a concept
+  went before), `/api/tutor/more` (more topics) and write `/api/tutor/note`. Every tool is
+  authorised by the call id, valid two hours. Needs `ELEVENLABS_API_KEY` and `VOYAGE_API_KEY`
+  on the web service as well.
+- **Source search (RAG):** after ingest a `source.index` job splits each chapter into
+  fragments (1,800 characters, 180 overlap), adds one card per source, embeds them with
+  Voyage and stores them in `rag_chunks` (pgvector, HNSW cosine). A search takes the 20 nearest
+  fragments of the user's sources and reranks them. Sources are not tied to books, so
+  articles or transcripts can be added later as other kinds.
 - **App listening API:** `POST /api/app/events`, `GET /api/app/state`, `PUT /api/app/likes`,
   `GET /api/app/home` (suggestions), all with the device's Basic auth.
 - **Auth:** both endpoints require HTTP Basic auth over HTTPS. Feed credentials are separate
@@ -212,9 +220,11 @@ books/{bookId}/episodes/{n}.v{v}.mp3                   # version v > 1
 | `quiz_items` | id, chapter_id, concept_id, question, answer, rubric, difficulty, question_audio_key, answer_audio_key, prompt_version |
 | `review_logs` | id, user_id, quiz_item_id, rating (1–4), stability, difficulty, due_at, client_id, reviewed_at |
 | `concept_mastery` | user_id, concept_id, stability, difficulty, due_at, last_reviewed_at, reviews, lapses, last_note |
-| `tutor_calls` | id (the call's secret), user_id, quiz_item_ids, conversation_id, started_at, ended_at, duration_s, cost_usd, summary |
+| `tutor_calls` | id (the call's secret), user_id, quiz_item_ids, concept_ids, conversation_id, started_at, ended_at, duration_s, cost_usd, summary |
 | `app_config` | key, value — e.g. the tutor agent's id and version |
-| `voice_notes` | id, user_id, episode_id, position_s, audio_key, duration_s, transcript, status, client_id, recorded_at |
+| `voice_notes` | id, user_id, episode_id, position_s, audio_key (null for notes the tutor saved), duration_s, transcript, status, client_id, recorded_at |
+| `sources` | id, user_id, kind (book for now), book_id, title, author, language, url, indexed_at, embedding_model |
+| `rag_chunks` | id, user_id, source_id, chapter_id, section_index, section_title, chunk_index, kind (text/card), content, embedding vector(1024), embedding_model |
 
 Jobs live in pg-boss's own schema.
 
@@ -224,6 +234,7 @@ Jobs live in pg-boss's own schema.
 |---|---|---|
 | `writeDialogue` (`src/lib/providers/llm.ts`) | Anthropic Claude (`claude-sonnet-5-5`) | Planned, not built: OpenAI-compatible endpoints, Ollama |
 | `synthesizeBlock` (`src/lib/providers/tts.ts`) | ElevenLabs `text-to-dialogue` (`eleven_v4`) | Planned, not built: Kokoro (local) |
+| `embed`, `rerank` (`src/lib/providers/voyage.ts`) | Voyage `voyage-4`, `rerank-2.5` | — |
 
 Default voices are two premade ElevenLabs voices; Settings changes host names and voice IDs.
 

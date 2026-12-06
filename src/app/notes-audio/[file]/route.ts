@@ -14,6 +14,7 @@ export async function GET(_request: Request, ctx: RouteContext<"/notes-audio/[fi
     .select({ audioKey: voiceNotes.audioKey })
     .from(voiceNotes)
     .where(and(eq(voiceNotes.id, id), eq(voiceNotes.userId, user.id)));
-  if (!note) return new Response("Not found", { status: 404 });
+  // Notes the tutor saved from a call have no audio.
+  if (!note?.audioKey) return new Response("Not found", { status: 404 });
   return new Response(null, { status: 302, headers: { Location: await presignGet(note.audioKey), "Cache-Control": "private, no-store" } });
 }
