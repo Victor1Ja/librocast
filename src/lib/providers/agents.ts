@@ -6,7 +6,7 @@ import { appConfig } from "@/lib/db/schema";
 import { env } from "@/lib/env";
 
 /** Bump when prompts/tutor.md or the agent's settings change; the next call recreates the agent. */
-export const TUTOR_AGENT_VERSION = "1";
+export const TUTOR_AGENT_VERSION = "2";
 
 const API = "https://api.elevenlabs.io";
 
@@ -56,20 +56,21 @@ export async function ensureTutorAgent(voiceId: string): Promise<string> {
   const recordTool = await call<{ id: string }>("POST", "/v1/convai/tools", {
     tool_config: {
       type: "webhook",
-      name: "record_answer",
-      description: "Save how the listener did on one question, right after it is settled.",
+      name: "record_result",
+      description: "Save how the listener did on one topic, right after it is settled.",
       api_schema: {
         url: `${base}/api/tutor/answer`,
         method: "POST",
         request_body_schema: {
           type: "object",
-          required: ["call_id", "quiz_item_id", "rating"],
+          required: ["call_id", "concept_id", "rating"],
           properties: {
             // Filled from the call's dynamic variable, never by the model (ElevenLabs allows no description here).
             call_id: { type: "string", dynamic_variable: "call_id" },
-            quiz_item_id: { type: "string", description: "The id of the question just settled" },
-            rating: { type: "integer", description: "1 could not answer, 2 with a hint or partial, 3 right, 4 right and could explain or apply" },
-            note: { type: "string", description: "Optional: what the listener got wrong, in a few words" },
+            concept_id: { type: "string", description: "The concept id of the topic just settled" },
+            rating: { type: "integer", description: "1 could not recall, 2 with hints or partial, 3 correct, 4 easy and could apply or connect" },
+            note: { type: "string", description: "What the listener missed or confused, a few words in English; empty if nothing" },
+            quiz_item_id: { type: "string", description: "The guide question's quiz item id, if one was used" },
           },
         },
       },

@@ -131,3 +131,57 @@ describe("FSRS on the server", () => {
     expect(again.due.getTime() - now.getTime()).toBe(10 * 60_000);
   });
 });
+
+describe("concept mastery and call plan", () => {
+  const now = new Date("2026-12-06T12:00:00Z");
+  const card = (stabilityDays: number, daysAgo: number, dueInDays: number) => ({
+    stability: stabilityDays,
+    difficulty: 5,
+    dueAt: new Date(now.getTime() + dueInDays * 86_400_000),
+    lastReviewedAt: new Date(now.getTime() - daysAgo * 86_400_000),
+    reviews: 3,
+    lapses: 0,
+  });
+
+  it("grades concepts by recall and stability", async () => {
+    const { level, recall } = await import("@/lib/learning/mastery");
+    expect(level(null, now)).toBe("new");
+    expect(level(card(2, 10, -8), now)).toBe("fragile");
+    expect(level(card(40, 2, 38), now)).toBe("solid");
+    expect(level(card(10, 3, 7), now)).toBe("progress");
+    expect(recall(card(10, 10, 0), now)).toBeCloseTo(0.9, 2);
+  });
+
+  it("mixes at-risk, new and solid concepts and interleaves chapters", async () => {
+    const { planCall } = await import("@/lib/learning/mastery");
+    const mk = (id: string, chapterId: string, c: ReturnType<typeof card> | null) => ({ id, chapterId, bookId: "b", card: c, learnedAt: now });
+    const plan = planCall(
+      [
+        mk("risk1", "c1", card(2, 10, -8)),
+        mk("risk2", "c1", card(3, 9, -6)),
+        mk("risk3", "c2", card(1, 10, -9)),
+        mk("risk4", "c3", card(2, 6, -4)),
+        mk("new1", "c4", null),
+        mk("new2", "c4", null),
+        mk("solid1", "c2", card(40, 2, 38)),
+        mk("solid2", "c5", card(50, 9, 41)),
+      ],
+      8,
+      now,
+    );
+    expect(plan).toHaveLength(8);
+    expect(plan.filter((p) => p.reason === "at_risk")).toHaveLength(4);
+    expect(plan.filter((p) => p.reason === "new")).toHaveLength(2);
+    expect(plan.filter((p) => p.reason === "deepen")).toHaveLength(2);
+    // Lowest recall first among at-risk; and no chapter twice in a row.
+    expect(plan.find((p) => p.reason === "at_risk")?.id).toBe("risk3");
+    const chapters = plan.map((p) => ({ risk1: "c1", risk2: "c1", risk3: "c2", risk4: "c3", new1: "c4", new2: "c4", solid1: "c2", solid2: "c5" })[p.id]);
+    for (let i = 1; i < chapters.length; i++) expect(chapters[i]).not.toBe(chapters[i - 1]);
+  });
+
+  it("fills empty groups from the others", async () => {
+    const { planCall } = await import("@/lib/learning/mastery");
+    const plan = planCall([1, 2, 3].map((i) => ({ id: `n${i}`, chapterId: `c${i}`, bookId: "b", card: null, learnedAt: now })), 8, now);
+    expect(plan.map((p) => p.id).sort()).toEqual(["n1", "n2", "n3"]);
+  });
+});

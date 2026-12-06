@@ -211,6 +211,7 @@ books/{bookId}/episodes/{n}.v{v}.mp3                   # version v > 1
 | `concepts` | id, chapter_id, name, summary |
 | `quiz_items` | id, chapter_id, concept_id, question, answer, rubric, difficulty, question_audio_key, answer_audio_key, prompt_version |
 | `review_logs` | id, user_id, quiz_item_id, rating (1–4), stability, difficulty, due_at, client_id, reviewed_at |
+| `concept_mastery` | user_id, concept_id, stability, difficulty, due_at, last_reviewed_at, reviews, lapses, last_note |
 | `tutor_calls` | id (the call's secret), user_id, quiz_item_ids, conversation_id, started_at, ended_at, duration_s, cost_usd, summary |
 | `app_config` | key, value — e.g. the tutor agent's id and version |
 | `voice_notes` | id, user_id, episode_id, position_s, audio_key, duration_s, transcript, status, client_id, recorded_at |

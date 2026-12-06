@@ -391,6 +391,8 @@ export const tutorCalls = pgTable(
       .notNull()
       .references(() => users.id, { onDelete: "cascade" }),
     quizItemIds: jsonb("quiz_item_ids").$type<string[]>().notNull(),
+    // The concepts this call covers; results for any other concept are refused.
+    conceptIds: jsonb("concept_ids").$type<string[]>().notNull().default([]),
     conversationId: text("conversation_id"),
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
@@ -399,4 +401,29 @@ export const tutorCalls = pgTable(
     summary: text("summary"),
   },
   (t) => [index("tutor_calls_user_idx").on(t.userId, t.startedAt)],
+);
+
+/**
+ * How well the listener holds each concept: one FSRS card per concept, moved by every quiz
+ * answer and every tutor result about it. Drives what the tutor talks about next.
+ */
+export const conceptMastery = pgTable(
+  "concept_mastery",
+  {
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    conceptId: uuid("concept_id")
+      .notNull()
+      .references(() => concepts.id, { onDelete: "cascade" }),
+    stability: numeric("stability", { precision: 10, scale: 4 }).notNull(),
+    difficulty: numeric("difficulty", { precision: 6, scale: 4 }).notNull(),
+    dueAt: timestamp("due_at", { withTimezone: true }).notNull(),
+    lastReviewedAt: timestamp("last_reviewed_at", { withTimezone: true }).notNull(),
+    reviews: integer("reviews").notNull().default(0),
+    lapses: integer("lapses").notNull().default(0),
+    // What the tutor noticed last time (a gap, a confusion), so the next call can start there.
+    lastNote: text("last_note"),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.conceptId] })],
 );

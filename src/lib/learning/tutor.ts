@@ -1,109 +1,117 @@
-import { and, eq, gt, inArray, isNotNull } from "drizzle-orm";
+import { and, eq, gt, inArray } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
-import { books, chapters, concepts, episodeProgress, episodes, quizItems, reviewLogs, tutorCalls, voiceProfiles } from "@/lib/db/schema";
+import { quizItems, reviewLogs, tutorCalls, voiceProfiles } from "@/lib/db/schema";
 import { conversationDetails, conversationToken, ensureTutorAgent } from "@/lib/providers/agents";
 import { defaultVoiceProfile, languageName } from "@/lib/voices";
+import { learnedConcepts, updateConcept } from "./concepts";
 import { type Rating, review } from "./fsrs";
+import { type Level, partnerFor, planCall } from "./mastery";
 import { latestReviews } from "./reviews";
 
-/** About eight questions is a ten-minute call. */
-const QUESTIONS_PER_CALL = 8;
-/** A call left open longer than this can no longer record answers. */
+/** About eight topics is a ten-minute call. */
+const TOPICS_PER_CALL = 8;
+/** A call left open longer than this can no longer record results. */
 const CALL_TTL_MS = 2 * 60 * 60_000;
+const GOAL: Record<Level, string> = {
+  new: "recall what stuck, then build it",
+  fragile: "easy recall with hints; check the last note",
+  progress: "explain why or how",
+  solid: "apply to a new case or connect",
+};
 
 /**
- * Picks the call's questions the way the app's quiz does — due reviews first, then new ones
- * from chapters the listener has finished — and starts an ElevenLabs conversation for them.
+ * Picks the call's topics from everything learned (planCall: at risk, new, solid to deepen,
+ * interleaved) and starts an ElevenLabs conversation about them.
  */
 export async function startTutorCall(userId: string) {
   const db = getDb();
   const now = new Date();
-  const schedule = await latestReviews(userId);
-  const due = schedule.filter((r) => r.dueAt && r.dueAt <= now).map((r) => r.quizItemId);
-  const seen = new Set(schedule.map((r) => r.quizItemId));
+  const learned = await learnedConcepts(userId);
+  const plan = planCall(learned.map((l) => l.candidate), TOPICS_PER_CALL, now);
+  if (plan.length === 0) return null;
 
-  const heard = await db
-    .select({ chapterId: chapters.id })
-    .from(episodeProgress)
-    .innerJoin(episodes, eq(episodes.id, episodeProgress.episodeId))
-    .innerJoin(chapters, eq(chapters.id, episodes.chapterId))
-    .where(and(eq(episodeProgress.userId, userId), isNotNull(episodeProgress.completedAt)));
-  const fresh = heard.length
-    ? (await db.select({ id: quizItems.id }).from(quizItems).where(inArray(quizItems.chapterId, heard.map((h) => h.chapterId))))
-        .map((q) => q.id)
-        .filter((id) => !seen.has(id))
-    : [];
-  const ids = [...due, ...fresh].slice(0, QUESTIONS_PER_CALL);
-  if (ids.length === 0) return null;
-
-  const rows = await db
-    .select({ item: quizItems, concept: concepts.name, chapter: chapters.title, book: books })
-    .from(quizItems)
-    .innerJoin(concepts, eq(concepts.id, quizItems.conceptId))
-    .innerJoin(chapters, eq(chapters.id, quizItems.chapterId))
-    .innerJoin(books, eq(books.id, chapters.bookId))
-    .where(and(inArray(quizItems.id, ids), eq(books.userId, userId)));
-  const ordered = ids.map((id) => rows.find((r) => r.item.id === id)).filter((r) => r !== undefined);
-
-  const brief = ordered
-    .map(
-      (r, i) =>
-        `Question ${i + 1} (id: ${r.item.id}; book: ${r.book.title}; chapter: ${r.chapter}; concept: ${r.concept})\n` +
-        `Question: ${r.item.question}\nReference answer: ${r.item.answer}\nMust contain: ${r.item.rubric}`,
-    )
+  const conceptIds = plan.map((p) => p.id);
+  const guide = await db.select().from(quizItems).where(inArray(quizItems.conceptId, conceptIds));
+  const brief = plan
+    .map((p, i) => {
+      const l = learned.find((x) => x.concept.id === p.id)!;
+      const questions = guide
+        .filter((q) => q.conceptId === p.id)
+        .slice(0, 2)
+        .map((q) => `- (quiz item id: ${q.id}) ${q.question} | Reference: ${q.answer} | Must contain: ${q.rubric}`)
+        .join("\n");
+      const partnerId = p.level === "solid" || p.reason === "deepen" ? partnerFor(p.id, learned.map((x) => x.candidate)) : null;
+      const partner = partnerId ? learned.find((x) => x.concept.id === partnerId) : null;
+      return [
+        `Topic ${i + 1} (concept id: ${p.id}; book: ${l.book.title}; chapter: ${l.chapter.title}; level: ${p.level}; goal: ${GOAL[p.level]})`,
+        `Idea: ${l.concept.name} — ${l.concept.summary}`,
+        l.lastNote ? `Last time: ${l.lastNote}` : null,
+        questions ? `Guide questions:\n${questions}` : null,
+        partner ? `Connect with: ${partner.concept.name} — ${partner.concept.summary} (${partner.book.title}, ${partner.chapter.title})` : null,
+      ]
+        .filter(Boolean)
+        .join("\n");
+    })
     .join("\n\n");
-  const bookTitles = [...new Set(ordered.map((r) => r.book.title))];
-  const language = languageName(ordered[0].book.language);
 
-  const firstBook = ordered[0].book;
-  const [profile] = firstBook.voiceProfileId
-    ? await db.select().from(voiceProfiles).where(eq(voiceProfiles.id, firstBook.voiceProfileId))
+  const first = learned.find((x) => x.concept.id === plan[0].id)!;
+  const bookTitles = [...new Set(plan.map((p) => learned.find((x) => x.concept.id === p.id)!.book.title))];
+  const language = languageName(first.book.language);
+  const [profile] = first.book.voiceProfileId
+    ? await db.select().from(voiceProfiles).where(eq(voiceProfiles.id, first.book.voiceProfileId))
     : [await defaultVoiceProfile()];
   const agentId = await ensureTutorAgent(profile.hostAVoice);
   const token = await conversationToken(agentId);
 
   const [call] = await db
     .insert(tutorCalls)
-    .values({ userId, quizItemIds: ordered.map((r) => r.item.id) })
+    .values({ userId, quizItemIds: guide.map((g) => g.id), conceptIds })
     .returning({ id: tutorCalls.id });
   const firstMessage =
     language === "Spanish"
-      ? `¡Hola! Hoy repasamos ${ordered.length} ideas de ${bookTitles.join(" y ")}. ¿Empezamos?`
-      : `Hi! Today we'll go over ${ordered.length} ideas from ${bookTitles.join(" and ")}. Shall we start?`;
+      ? `¡Hola! Hoy repasamos ${plan.length} ideas de ${bookTitles.join(" y ")}. ¿Empezamos?`
+      : `Hi! Today we'll go over ${plan.length} ideas from ${bookTitles.join(" and ")}. Shall we start?`;
   return {
     callId: call.id,
     token,
-    questionCount: ordered.length,
+    questionCount: plan.length,
     dynamicVariables: { call_id: call.id, session_brief: brief, language, first_message: firstMessage },
   };
 }
 
-/** The agent's record_answer webhook: schedules the question with FSRS, like the app would. */
-export async function recordTutorAnswer(callId: string, quizItemId: string, rating: number) {
+/**
+ * The agent's record_result webhook: moves the concept's card and, when a guide question was
+ * used, that question's schedule too, so the offline quiz and the call stay in step.
+ */
+export async function recordTutorResult(callId: string, conceptId: string, rating: number, note: string | null, quizItemId: string | null) {
   const db = getDb();
   const [call] = await db.select().from(tutorCalls).where(and(eq(tutorCalls.id, callId), gt(tutorCalls.startedAt, new Date(Date.now() - CALL_TTL_MS))));
-  if (!call || !call.quizItemIds.includes(quizItemId)) return false;
-  const g = Math.min(4, Math.max(1, Math.round(rating))) as Rating;
-  const [last] = (await latestReviews(call.userId)).filter((r) => r.quizItemId === quizItemId);
-  const previous =
-    last?.stability && last.difficulty && last.dueAt
-      ? { stability: Number(last.stability), difficulty: Number(last.difficulty), due: last.dueAt, lastReview: last.reviewedAt }
-      : null;
-  const next = review(previous, g);
-  await db
-    .insert(reviewLogs)
-    .values({
-      userId: call.userId,
-      quizItemId,
-      rating: g,
-      stability: next.stability.toFixed(4),
-      difficulty: next.difficulty.toFixed(4),
-      dueAt: next.due,
-      // One result per question per call; the agent retrying the webhook does not double it.
-      clientId: `tutor:${callId}:${quizItemId}`,
-      reviewedAt: next.lastReview,
-    })
-    .onConflictDoNothing();
+  if (!call || !call.conceptIds.includes(conceptId)) return false;
+  const now = new Date();
+  await updateConcept(call.userId, conceptId, rating, now, note?.trim() || null);
+  if (quizItemId && call.quizItemIds.includes(quizItemId)) {
+    const g = Math.min(4, Math.max(1, Math.round(rating))) as Rating;
+    const [last] = (await latestReviews(call.userId)).filter((r) => r.quizItemId === quizItemId);
+    const previous =
+      last?.stability && last.difficulty && last.dueAt
+        ? { stability: Number(last.stability), difficulty: Number(last.difficulty), due: last.dueAt, lastReview: last.reviewedAt }
+        : null;
+    const next = review(previous, g, now);
+    await db
+      .insert(reviewLogs)
+      .values({
+        userId: call.userId,
+        quizItemId,
+        rating: g,
+        stability: next.stability.toFixed(4),
+        difficulty: next.difficulty.toFixed(4),
+        dueAt: next.due,
+        // One result per question per call; the agent retrying the webhook does not double it.
+        clientId: `tutor:${callId}:${quizItemId}`,
+        reviewedAt: now,
+      })
+      .onConflictDoNothing();
+  }
   return true;
 }
 

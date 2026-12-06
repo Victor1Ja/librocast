@@ -128,6 +128,28 @@ offline) for the trip, and a **tutor call** at home, hands-free, with no touchin
   SDK 4.0.0 crashes when the first permission prompt answers on a background queue. The
   answer webhook has not been exercised by a real conversation yet.
 
+## Review strategy by concept (decided and built 2026-12-06)
+
+The author asked that review cover a subset of everything learned, with a strategy for what to
+talk about and an estimate of how well each piece is held.
+
+- **Learned** = concepts of chapters whose episode was finished, plus any concept already
+  reviewed. Migration 0010 adds `concept_mastery`: one FSRS card per user and concept, moved
+  by every quiz answer about it (app) and every tutor result (call), plus the tutor's last note.
+- **Levels** (`src/lib/learning/mastery.ts`, tested): new (never reviewed); fragile (under 70%
+  chance of recall today); solid (over 90% today and stability of 21 days or more); progress
+  (the rest).
+- **Call plan:** eight topics, about half at risk (lowest recall first, or due), a quarter new
+  (most recently finished chapters first), a quarter solid to deepen (least recently touched
+  first, each with a "connect with" concept from another chapter, preferably another book);
+  empty groups lend their slots; chapters interleave.
+- **Tutor (agent version 2, `prompts/tutor.md`):** gets each topic's idea, level, goal, last
+  note and up to two guide questions, and adapts: new → what stuck; fragile → easy recall with
+  hints and the last gap; progress → why/how; solid → apply or connect, opinion with one
+  push-back. It may ask its own questions. `record_result` saves a rating and a note per
+  concept (and the guide question's schedule when one was used).
+- **Seen:** web `/progress` (per book, level and recall); app Repaso → "Tu progreso".
+
 ## Phase 2 — after the trip
 
 - **Tutor call** (conversation mode) with ElevenLabs Agents (Swift SDK, Claude as LLM): recall

@@ -54,6 +54,11 @@ struct ReviewHome: View {
                 Text("Con conexión: un repaso hablado, sin tocar el teléfono. Sin conexión usa el de arriba.")
                     .font(.caption).foregroundStyle(.secondary)
 
+                if !learning.mastery.isEmpty {
+                    NavigationLink { MasteryList() } label: { MasterySummary(concepts: learning.mastery) }
+                        .buttonStyle(.plain)
+                }
+
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Cómo funciona").font(.headline)
                     Text("Cuando terminas un episodio se abren sus preguntas. Escucha la pregunta, responde en voz alta o mentalmente, oye la respuesta y di qué tal te fue: las que fallas vuelven pronto y las que dominas se espacian.")
@@ -82,6 +87,100 @@ struct ReviewHome: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .background(RoundedRectangle(cornerRadius: 12).fill(Color(white: 0.14)))
+    }
+}
+
+// MARK: Progress
+
+enum MasteryLevel: String, CaseIterable {
+    case fragile, progress, new, solid
+
+    var label: String {
+        switch self {
+        case .new: "Nuevo"
+        case .fragile: "Frágil"
+        case .progress: "En progreso"
+        case .solid: "Afianzado"
+        }
+    }
+
+    var color: Color {
+        switch self {
+        case .new: Color(white: 0.55)
+        case .fragile: .red
+        case .progress: .orange
+        case .solid: .green
+        }
+    }
+}
+
+struct MasterySummary: View {
+    let concepts: [MasteryConcept]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("Tu progreso").font(.headline)
+                Spacer()
+                Text("\(concepts.count) conceptos").font(.caption).foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+            }
+            // One bar, split by level, so the balance reads at a glance.
+            GeometryReader { geo in
+                HStack(spacing: 2) {
+                    ForEach(MasteryLevel.allCases, id: \.self) { level in
+                        let n = concepts.filter { $0.level == level.rawValue }.count
+                        if n > 0 {
+                            Rectangle().fill(level.color).frame(width: geo.size.width * Double(n) / Double(max(concepts.count, 1)))
+                        }
+                    }
+                }
+            }
+            .frame(height: 8)
+            .clipShape(Capsule())
+            HStack(spacing: 12) {
+                ForEach(MasteryLevel.allCases, id: \.self) { level in
+                    HStack(spacing: 4) {
+                        Circle().fill(level.color).frame(width: 8, height: 8)
+                        Text("\(level.label) \(concepts.filter { $0.level == level.rawValue }.count)").font(.caption)
+                    }
+                }
+            }
+            .foregroundStyle(.secondary)
+        }
+        .padding(14)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Color(white: 0.14)))
+    }
+}
+
+struct MasteryList: View {
+    @EnvironmentObject private var learning: Learning
+
+    var body: some View {
+        let books = Array(Set(learning.mastery.map(\.book))).sorted()
+        List {
+            ForEach(books, id: \.self) { book in
+                Section(book) {
+                    ForEach(learning.mastery.filter { $0.book == book }) { concept in
+                        let level = MasteryLevel(rawValue: concept.level) ?? .new
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Circle().fill(level.color).frame(width: 10, height: 10)
+                                Text(concept.name).font(.subheadline.weight(.semibold))
+                                Spacer()
+                                Text(concept.recall.map { "\(Int(($0 * 100).rounded()))%" } ?? level.label)
+                                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            }
+                            Text(concept.summary).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                            if let note = concept.lastNote, !note.isEmpty {
+                                Text("Última vez: \(note)").font(.caption2).foregroundStyle(.orange)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle("Conceptos")
     }
 }
 

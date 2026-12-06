@@ -29,6 +29,19 @@ struct QuizItem: Codable, Identifiable {
 }
 
 /// A quiz item with where it comes from, for the review screen.
+/// A learned concept and how well it is held, as the server computes it.
+struct MasteryConcept: Codable, Identifiable {
+    let id: String
+    let name: String
+    let summary: String
+    let book: String
+    let chapterIndex: Int
+    let chapter: String
+    let level: String
+    let recall: Double?
+    let lastNote: String?
+}
+
 struct ReviewCard: Identifiable {
     let item: QuizItem
     let bookTitle: String
@@ -132,6 +145,8 @@ final class Learning: ObservableObject {
     @Published private(set) var reviewDays: Set<String> = []
     @Published private(set) var audioProgress: (done: Int, total: Int) = (0, 0)
     @Published private(set) var lastRefresh: Date?
+    /// Every learned concept with its level; cached so the Repaso tab shows it offline.
+    @Published private(set) var mastery: [MasteryConcept] = []
     /// Sends each answer to the server; set by the app once signed in.
     var onReview: ((QuizItem, FSRS.Rating, FSRS.State) -> Void)?
 
@@ -154,6 +169,9 @@ final class Learning: ObservableObject {
             states = (try? JSONDecoder().decode([String: FSRS.State].self, from: data)) ?? [:]
         }
         reviewDays = Set(UserDefaults.standard.stringArray(forKey: "learning.days") ?? [])
+        if let data = try? Data(contentsOf: Self.folder.appending(path: "mastery.json")) {
+            mastery = (try? JSONDecoder().decode([MasteryConcept].self, from: data)) ?? []
+        }
         lastRefresh = UserDefaults.standard.object(forKey: "learning.refreshed") as? Date
     }
 
@@ -269,7 +287,21 @@ final class Learning: ObservableObject {
         try? data.write(to: Self.folder.appending(path: "pack.json"))
         lastRefresh = .now
         UserDefaults.standard.set(lastRefresh, forKey: "learning.refreshed")
+        await refreshMastery(credentials)
         await downloadAudio()
+    }
+
+    func refreshMastery(_ credentials: Credentials) async {
+        guard let server = credentials.server else { return }
+        var request = URLRequest(url: server.appending(path: "api/app/mastery"))
+        request.setValue(FeedClient.basicAuth(username: credentials.username, password: credentials.password), forHTTPHeaderField: "Authorization")
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        struct Body: Decodable { let concepts: [MasteryConcept] }
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let body = try? JSONDecoder().decode(Body.self, from: data) else { return }
+        mastery = body.concepts
+        try? JSONEncoder().encode(body.concepts).write(to: Self.folder.appending(path: "mastery.json"))
     }
 
     /// Every question and answer audio, so review works offline.

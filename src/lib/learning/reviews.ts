@@ -1,6 +1,7 @@
 import { and, desc, eq, inArray } from "drizzle-orm";
 import { getDb } from "@/lib/db/client";
 import { books, chapters, quizItems, reviewLogs } from "@/lib/db/schema";
+import { updateConcept } from "./concepts";
 
 export type IncomingReview = {
   id: string;
@@ -17,7 +18,7 @@ export async function recordReviews(userId: string, reviews: IncomingReview[]): 
   if (reviews.length === 0) return 0;
   const db = getDb();
   const owned = await db
-    .select({ id: quizItems.id })
+    .select({ id: quizItems.id, conceptId: quizItems.conceptId })
     .from(quizItems)
     .innerJoin(chapters, eq(chapters.id, quizItems.chapterId))
     .innerJoin(books, eq(books.id, chapters.bookId))
@@ -36,7 +37,17 @@ export async function recordReviews(userId: string, reviews: IncomingReview[]): 
       reviewedAt: new Date(r.at),
     }));
   if (rows.length === 0) return 0;
-  const inserted = await db.insert(reviewLogs).values(rows).onConflictDoNothing().returning({ id: reviewLogs.id });
+  const inserted = await db
+    .insert(reviewLogs)
+    .values(rows)
+    .onConflictDoNothing()
+    .returning({ quizItemId: reviewLogs.quizItemId, rating: reviewLogs.rating, reviewedAt: reviewLogs.reviewedAt });
+  // Every answer also moves its concept, in the order the answers were given.
+  const conceptOf = new Map(owned.map((o) => [o.id, o.conceptId]));
+  for (const r of inserted.sort((a, b) => a.reviewedAt.getTime() - b.reviewedAt.getTime())) {
+    const conceptId = conceptOf.get(r.quizItemId);
+    if (conceptId) await updateConcept(userId, conceptId, r.rating, r.reviewedAt);
+  }
   return inserted.length;
 }
 
