@@ -234,24 +234,25 @@ final class Learning: ObservableObject {
     /// (a "freeze"), so a single busy day does not wipe out weeks of habit.
     var streak: (days: Int, freezeUsed: Bool) {
         let active = reviewDays.union(Set(UserDefaults.standard.stringArray(forKey: "listen.days") ?? []))
-        var days = 0
-        var misses: [Int] = []
-        var cursor = Date.now
+        let isActive = { (offset: Int) in
+            active.contains(Self.day(Calendar.current.date(byAdding: .day, value: -offset, to: .now)!))
+        }
         // Today not done yet does not break the streak.
-        if !active.contains(Self.day(cursor)) { cursor = Calendar.current.date(byAdding: .day, value: -1, to: cursor)! }
-        var offset = 0
+        var offset = isActive(0) ? 0 : 1
+        var days = 0
+        var lastFreeze: Int?
         while offset < 400 {
-            if active.contains(Self.day(cursor)) {
+            if isActive(offset) {
                 days += 1
-            } else if !misses.contains(where: { offset - $0 < 7 }) && days > 0 {
-                misses.append(offset)
+            } else if days > 0, isActive(offset + 1), lastFreeze.map({ offset - $0 >= 7 }) ?? true {
+                // A single missed day between active days is bridged, at most once a week.
+                lastFreeze = offset
             } else {
                 break
             }
-            cursor = Calendar.current.date(byAdding: .day, value: -1, to: cursor)!
             offset += 1
         }
-        return (days, misses.contains { $0 < 7 })
+        return (days, lastFreeze.map { $0 < 7 } ?? false)
     }
 
     // MARK: Download

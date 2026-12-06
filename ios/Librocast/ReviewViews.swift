@@ -6,8 +6,13 @@ import SwiftUI
 struct ReviewHome: View {
     @EnvironmentObject private var learning: Learning
     @EnvironmentObject private var credentials: Credentials
-    @State private var session: [ReviewCard] = []
-    @State private var reviewing = false
+    /// Presenting by item hands the cards to the session; a flag plus separate state can show it empty.
+    @State private var batch: Batch?
+
+    struct Batch: Identifiable {
+        let id = UUID()
+        let cards: [ReviewCard]
+    }
 
     var body: some View {
         let due = learning.dueCards.count
@@ -28,8 +33,8 @@ struct ReviewHome: View {
                 }
 
                 Button {
-                    session = learning.session()
-                    reviewing = !session.isEmpty
+                    let cards = learning.session()
+                    if !cards.isEmpty { batch = Batch(cards: cards) }
                 } label: {
                     Text(due + fresh == 0 ? "Nada que repasar ahora" : "Empezar repaso (\(min(20, due + fresh)))")
                         .bold()
@@ -56,7 +61,7 @@ struct ReviewHome: View {
         }
         .background(LinearGradient(colors: [Color(red: 0.3, green: 0.18, blue: 0.45), .black], startPoint: .top, endPoint: .center).ignoresSafeArea())
         .refreshable { await learning.refresh(credentials) }
-        .fullScreenCover(isPresented: $reviewing) { ReviewSession(cards: session) }
+        .fullScreenCover(item: $batch) { ReviewSession(cards: $0.cards) }
     }
 
     private func stat(_ value: String, _ label: String, _ icon: String) -> some View {
