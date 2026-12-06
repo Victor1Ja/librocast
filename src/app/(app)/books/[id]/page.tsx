@@ -2,14 +2,15 @@ import { and, asc, eq } from "drizzle-orm";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
-import { books, chapters, episodeProgress, episodes, queueBooks } from "@/lib/db/schema";
+import { books, chapters, episodeProgress, episodes, queueBooks, quizItems } from "@/lib/db/schema";
 import { env } from "@/lib/env";
 import { estimateBookSetup, estimateChapter } from "@/lib/pipeline/estimate";
+import { sql } from "drizzle-orm";
 import { parseStyle } from "@/lib/providers/llm";
 import { keys } from "@/lib/storage/keys";
 import { exists } from "@/lib/storage/s3";
 import { Cover, StatusBadge } from "../../ui";
-import { AutoRefresh, BookAudio, BookVoices, type ChapterItem, ChapterTable, DeleteBook, FeedBox, QueueButton } from "./client";
+import { AutoRefresh, BookAudio, BookVoices, type ChapterItem, ChapterTable, DeleteBook, FeedBox, MakeQuizzes, QueueButton } from "./client";
 
 const WORKING = ["queued", "scripting", "synthesizing", "assembling"];
 
@@ -43,6 +44,16 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
       .filter((p) => p.completedAt)
       .map((p) => p.episodeId),
   );
+  const quizCounts = new Map(
+    (
+      await db
+        .select({ chapterId: quizItems.chapterId, n: sql<number>`count(*)::int` })
+        .from(quizItems)
+        .innerJoin(chapters, eq(chapters.id, quizItems.chapterId))
+        .where(eq(chapters.bookId, book.id))
+        .groupBy(quizItems.chapterId)
+    ).map((r) => [r.chapterId, r.n]),
+  );
   const [inQueue] = await db
     .select({ active: queueBooks.active })
     .from(queueBooks)
@@ -68,6 +79,10 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
       heard: chapter.feedEpisodeId ? heard.has(chapter.feedEpisodeId) : false,
       releaseAt: chapter.releaseAt && chapter.releaseAt > new Date() ? chapter.releaseAt.toISOString() : null,
       skipped: chapter.skipped,
+      quizStatus: chapter.quizStatus,
+      quizError: chapter.quizError,
+      quizCount: quizCounts.get(chapter.id) ?? 0,
+      quizUsd: estimateChapter(chapter.charCount, LLM_MODEL, ELEVENLABS_USD_PER_1K_CREDITS).quizUsd,
       episodes: [],
     };
     if (episode) item.episodes.push({ id: episode.id, version: episode.version, durationS: episode.durationS });
@@ -75,7 +90,8 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
   }
   const items = [...byChapter.values()];
   const published = items.filter((i) => i.feedEpisodeId).length;
-  const working = book.status === "uploaded" || items.some((i) => WORKING.includes(i.status));
+  const working = book.status === "uploaded" || items.some((i) => WORKING.includes(i.status) || i.quizStatus === "queued");
+  const missingQuiz = items.filter((i) => i.feedEpisodeId && (i.quizStatus === "none" || i.quizStatus === "failed"));
 
   return (
     <>
@@ -97,6 +113,9 @@ export default async function BookPage({ params }: PageProps<"/books/[id]">) {
             <QueueButton bookId={book.id} inQueue={Boolean(inQueue)} />
             <BookAudio bookId={book.id} music={book.musicEnabled} sfx={book.sfxEnabled} />
             <BookVoices bookId={book.id} designed={Boolean(book.hostAVoice && book.hostBVoice)} />
+            {missingQuiz.length > 0 && (
+              <MakeQuizzes bookId={book.id} count={missingQuiz.length} usd={missingQuiz.reduce((sum, i) => sum + i.quizUsd, 0)} />
+            )}
           </div>
         </div>
       </div>

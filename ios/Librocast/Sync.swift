@@ -13,6 +13,16 @@ final class Sync: ObservableObject {
         let at: String
     }
 
+    private struct PendingReview: Codable {
+        let id: String
+        let quizItemId: String
+        let rating: Int
+        let stability: Double
+        let difficulty: Double
+        let due: String
+        let at: String
+    }
+
     private struct PendingLike: Codable {
         let episodeId: String
         let liked: Bool
@@ -22,6 +32,7 @@ final class Sync: ObservableObject {
     var credentials: Credentials?
     private var events: [PendingEvent]
     private var likeOps: [PendingLike]
+    private var reviews: [PendingReview]
     private var flushing = false
     private static let iso = ISO8601DateFormatter()
 
@@ -29,6 +40,7 @@ final class Sync: ObservableObject {
         let defaults = UserDefaults.standard
         events = (defaults.data(forKey: "sync.events")).flatMap { try? JSONDecoder().decode([PendingEvent].self, from: $0) } ?? []
         likeOps = (defaults.data(forKey: "sync.likes")).flatMap { try? JSONDecoder().decode([PendingLike].self, from: $0) } ?? []
+        reviews = (defaults.data(forKey: "sync.reviews")).flatMap { try? JSONDecoder().decode([PendingReview].self, from: $0) } ?? []
     }
 
     func record(_ episode: Episode, kind: String, position: Double) {
@@ -38,6 +50,14 @@ final class Sync: ObservableObject {
         if events.count > 2000 { events.removeFirst(events.count - 2000) }
         save()
         if kind != "progress" { Task { await flush() } }
+    }
+
+    /// An answer from the review screen; the phone schedules, the server keeps the history.
+    func review(_ item: QuizItem, _ rating: FSRS.Rating, _ state: FSRS.State) {
+        reviews.append(PendingReview(id: UUID().uuidString, quizItemId: item.id, rating: rating.rawValue, stability: state.stability,
+                                     difficulty: state.difficulty, due: Self.iso.string(from: state.due), at: Self.iso.string(from: state.lastReview)))
+        save()
+        Task { await flush() }
     }
 
     func like(_ appEpisodeID: String, _ liked: Bool) {
@@ -73,10 +93,20 @@ final class Sync: ObservableObject {
             likeOps.removeFirst()
             save()
         }
+        while !reviews.isEmpty {
+            let batch = Array(reviews.prefix(200))
+            let body: [String: Any] = ["reviews": batch.map {
+                ["id": $0.id, "quizItemId": $0.quizItemId, "rating": $0.rating, "stability": $0.stability,
+                 "difficulty": $0.difficulty, "due": $0.due, "at": $0.at]
+            }]
+            guard await send("POST", server.appending(path: "api/app/reviews"), body) else { return }
+            reviews.removeFirst(batch.count)
+            save()
+        }
     }
 
     /// Server bookmarks and likes, after sending what is pending so the server has the latest.
-    func pull(into likes: Likes) async {
+    func pull(into likes: Likes, learning: Learning? = nil) async {
         await flush()
         guard let credentials, credentials.isComplete, let server = credentials.server else { return }
         var request = URLRequest(url: server.appending(path: "api/app/state"))
@@ -86,8 +116,12 @@ final class Sync: ObservableObject {
               (response as? HTTPURLResponse)?.statusCode == 200 else { return }
         struct State: Decodable {
             struct Item: Decodable { let episodeId: String; let position: Double; let completed: Bool; let updatedAt: String }
+            struct Review: Decodable {
+                let quizItemId: String; let rating: Int; let stability: Double?; let difficulty: Double?; let due: String?; let at: String
+            }
             let progress: [Item]
             let likes: [String]
+            let reviews: [Review]?
         }
         guard let state = try? JSONDecoder().decode(State.self, from: data) else { return }
         let parse = ISO8601DateFormatter()
@@ -95,6 +129,14 @@ final class Sync: ObservableObject {
         for item in state.progress {
             let updated = parse.date(from: item.updatedAt) ?? Self.iso.date(from: item.updatedAt) ?? .distantPast
             Progress.merge(position: item.position, completed: item.completed, updatedAt: updated, for: "librocast-\(item.episodeId)")
+        }
+        if let learning, let remote = state.reviews {
+            learning.adopt(remote.compactMap { r in
+                guard let s = r.stability, let d = r.difficulty,
+                      let due = r.due.flatMap({ parse.date(from: $0) ?? Self.iso.date(from: $0) }),
+                      let at = parse.date(from: r.at) ?? Self.iso.date(from: r.at) else { return nil }
+                return (r.quizItemId, FSRS.State(stability: s, difficulty: d, due: due, lastReview: at, reps: 1, lapses: 0))
+            })
         }
         // Likes still waiting to be sent win over the server's list.
         guard likeOps.isEmpty else { return }
@@ -118,5 +160,6 @@ final class Sync: ObservableObject {
         let defaults = UserDefaults.standard
         defaults.set(try? JSONEncoder().encode(events), forKey: "sync.events")
         defaults.set(try? JSONEncoder().encode(likeOps), forKey: "sync.likes")
+        defaults.set(try? JSONEncoder().encode(reviews), forKey: "sync.reviews")
     }
 }

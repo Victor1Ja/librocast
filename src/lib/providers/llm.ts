@@ -6,7 +6,7 @@ import { z } from "zod";
 import { env } from "@/lib/env";
 
 /** Bump when prompts/dialogue.md or prompts/style.md change meaningfully; stored with every script (ADR 0005). */
-export const PROMPT_VERSION = "3";
+export const PROMPT_VERSION = "4";
 
 /** Chapters longer than this are scripted in sections with a running summary. */
 const SECTION_CHARS = 120_000;
@@ -156,6 +156,61 @@ export async function analyzeStyle(req: StyleRequest): Promise<{ style: BookStyl
   const style = response.parsed_output;
   if (!style) throw new Error("The style analysis returned nothing.");
   return { style, usage: { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens } };
+}
+
+/** Bump when prompts/quiz.md changes meaningfully; stored with every quiz item. */
+export const QUIZ_PROMPT_VERSION = "1";
+
+export const QuizBank = z.object({
+  concepts: z.array(z.object({ name: z.string(), summary: z.string() })),
+  items: z.array(
+    z.object({
+      concept: z.string(),
+      question: z.string(),
+      answer: z.string(),
+      rubric: z.string(),
+      difficulty: z.number().int().min(1).max(3),
+    }),
+  ),
+});
+export type QuizBank = z.infer<typeof QuizBank>;
+
+/** About one question per 2,500 characters of chapter, between 3 and 8. */
+export function quizSize(chapterChars: number): { concepts: string; items: number } {
+  const items = Math.min(8, Math.max(3, Math.round(chapterChars / 2500)));
+  return { concepts: items <= 4 ? "2 to 3" : "3 to 5", items };
+}
+
+export async function writeQuiz(req: {
+  bookTitle: string;
+  bookAuthor: string | null;
+  chapterTitle: string;
+  chapterText: string;
+  language: string;
+}): Promise<{ bank: QuizBank; usage: DialogueResult["usage"] }> {
+  const { LLM_MODEL } = env();
+  const size = quizSize(req.chapterText.length);
+  // Very long chapters are cut; the questions cover the part the episode covers most.
+  const text = req.chapterText.slice(0, SECTION_CHARS);
+  const response = await client().beta.messages.parse({
+    model: LLM_MODEL,
+    max_tokens: 6000,
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    output_config: { effort: "medium", format: betaZodOutputFormat(QuizBank) },
+    system: fill("quiz", {
+      book_title: req.bookTitle,
+      book_author: req.bookAuthor ? ` by ${req.bookAuthor}` : "",
+      language: req.language,
+      concepts: size.concepts,
+      items: String(size.items),
+    }),
+    messages: [{ role: "user", content: `Chapter: ${req.chapterTitle}\n\n<chapter>\n${text}\n</chapter>` }],
+  });
+  if (response.stop_reason === "refusal") throw new Error("The model declined to write questions for this chapter.");
+  const bank = response.parsed_output;
+  if (!bank || bank.items.length === 0) throw new Error("The quiz came back empty.");
+  return { bank, usage: { inputTokens: response.usage.input_tokens, outputTokens: response.usage.output_tokens } };
 }
 
 export function splitSections(text: string, size = SECTION_CHARS): string[] {

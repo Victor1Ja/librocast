@@ -2,7 +2,8 @@ import { and, asc, eq, gte, inArray, isNotNull, sql } from "drizzle-orm";
 import Link from "next/link";
 import { requireUser } from "@/lib/auth/session";
 import { getDb } from "@/lib/db/client";
-import { books, chapters, costLedger, episodes, listeningEvents, queueBooks } from "@/lib/db/schema";
+import { books, chapters, costLedger, episodes, listeningEvents, queueBooks, reviewLogs } from "@/lib/db/schema";
+import { latestReviews } from "@/lib/learning/reviews";
 import { env } from "@/lib/env";
 import { QUEUE_FEED_SLUG } from "@/lib/feed/rss";
 import { listeningSessions, startOfMonth } from "@/lib/schedule/policy";
@@ -64,6 +65,13 @@ export default async function QueuePage() {
     if (id) byBook.set(id, (byBook.get(id) ?? 0) + x.minutes);
   }
   const titles = new Map((await db.select({ id: books.id, title: books.title }).from(books).where(eq(books.userId, user.id))).map((b) => [b.id, b.title]));
+
+  const [reviewed] = await db
+    .select({ n: sql<number>`count(*)::int` })
+    .from(reviewLogs)
+    .where(and(eq(reviewLogs.userId, user.id), gte(reviewLogs.reviewedAt, new Date(now.getTime() - 7 * 86_400_000))));
+  const schedule = await latestReviews(user.id);
+  const dueNow = schedule.filter((r) => r.dueAt && r.dueAt <= now).length;
 
   const monthStart = startOfMonth(now, s.timeZone);
   const [spent] = await db
@@ -189,6 +197,9 @@ export default async function QueuePage() {
                 </span>
               ))}
             </div>
+            <p className="small">
+              Review: {reviewed.n} answers this week · {schedule.length} questions learning · {dueNow} due (as of the phone&apos;s last sync)
+            </p>
             {[...byBook.entries()].map(([id, m]) => (
               <div key={id} className="small">
                 {titles.get(id)}: {Math.round(m)} min

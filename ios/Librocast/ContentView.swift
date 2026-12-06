@@ -8,6 +8,7 @@ extension Color {
 enum Route: Hashable {
     case book(String)
     case liked
+    case notes
 }
 
 struct ContentView: View {
@@ -17,25 +18,38 @@ struct ContentView: View {
     @EnvironmentObject private var likes: Likes
     @EnvironmentObject private var sync: Sync
     @EnvironmentObject private var downloads: Downloads
+    @EnvironmentObject private var learning: Learning
+    @EnvironmentObject private var notes: Notes
     @Environment(\.scenePhase) private var scenePhase
+    @State private var recording = false
 
     var body: some View {
         Group {
             if credentials.isComplete {
                 TabView {
                     Tab("Inicio", systemImage: "house.fill") { NavigationStack { HomeView().withRoutes() } }
+                    Tab("Repaso", systemImage: "brain.head.profile") { NavigationStack { ReviewHome().withRoutes() } }
                     Tab("Me gusta", systemImage: "heart.fill") { NavigationStack { LikedView().withRoutes() } }
                 }
                 .task(id: credentials.username) {
                     connectSync()
-                    await sync.pull(into: likes)
+                    await sync.pull(into: likes, learning: learning)
                     await library.load(credentials)
+                    await learning.refresh(credentials)
+                    await notes.sync(credentials)
                 }
                 .onChange(of: scenePhase) { _, phase in
                     // Coming back pulls what another device did; leaving sends what this one did.
-                    if phase == .active { Task { await sync.pull(into: likes) } }
+                    if phase == .active {
+                        Task {
+                            await sync.pull(into: likes, learning: learning)
+                            await notes.sync(credentials)
+                        }
+                    }
                     if phase == .background { Task { await sync.flush() } }
                 }
+                .onReceive(NotificationCenter.default.publisher(for: .recordNote)) { _ in recording = true }
+                .sheet(isPresented: $recording) { RecorderSheet() }
             } else {
                 SignInView()
             }
@@ -50,6 +64,7 @@ struct ContentView: View {
         sync.adoptLocalLikes(likes.ids)
         player.localFile = { [weak downloads] episode in downloads?.localURL(episode) }
         downloads.onSaved = { [weak sync] episode in sync?.record(episode, kind: "downloaded", position: 0) }
+        learning.onReview = { [weak sync] item, rating, state in sync?.review(item, rating, state) }
         player.onQueueEnd = { [weak library, weak player, credentials] in
             guard Autoplay.enabled else { return }
             Task { @MainActor in
@@ -85,6 +100,8 @@ private struct Routes: ViewModifier {
                         if let show = library.show(id: id) { BookView(show: show) }
                     case .liked:
                         LikedView()
+                    case .notes:
+                        NotesView()
                     }
                 }
                 // Pushed pages need the mini player too; the root's inset does not reach them.
@@ -248,6 +265,12 @@ struct HomeView: View {
         LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
             NavigationLink(value: Route.liked) {
                 QuickTile(title: "Me gusta") { LikedArt(size: 56) }
+            }
+            NavigationLink(value: Route.notes) {
+                QuickTile(title: "Notas") {
+                    Image(systemName: "mic.fill").font(.title2).foregroundStyle(.white)
+                        .frame(width: 56, height: 56).background(Color(red: 0.3, green: 0.18, blue: 0.45))
+                }
             }
             ForEach(library.shows.prefix(5)) { show in
                 NavigationLink(value: Route.book(show.id)) {
@@ -616,6 +639,7 @@ struct MiniPlayer: View {
 struct NowPlayingView: View {
     @EnvironmentObject private var player: Player
     @Environment(\.dismiss) private var dismiss
+    @State private var recordingNote = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -643,6 +667,11 @@ struct NowPlayingView: View {
                     Text(player.current?.showTitle ?? "").foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button { recordingNote = true } label: {
+                    Image(systemName: "mic.circle").font(.title2).foregroundStyle(.secondary).frame(width: 36, height: 36)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Grabar nota de voz")
                 if let id = player.current?.id { LikeButton(id: id) }
             }
 
@@ -686,6 +715,7 @@ struct NowPlayingView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(LinearGradient(colors: [player.tint, .black], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
         .presentationBackground(.black)
+        .sheet(isPresented: $recordingNote) { RecorderSheet() }
     }
 }
 
@@ -698,6 +728,9 @@ enum Autoplay {
 struct SettingsView: View {
     @EnvironmentObject private var credentials: Credentials
     @EnvironmentObject private var downloads: Downloads
+    @EnvironmentObject private var library: Library
+    @EnvironmentObject private var learning: Learning
+    @State private var preparing = false
     @Environment(\.dismiss) private var dismiss
     @AppStorage("autoplay") private var autoplay = true
 
@@ -708,6 +741,33 @@ struct SettingsView: View {
                     Toggle("Reproducción automática", isOn: $autoplay)
                 } footer: {
                     Text("Al terminar la cola, sigue con el episodio sugerido de otro libro.")
+                }
+                Section {
+                    Button {
+                        preparing = true
+                        Task {
+                            await library.load(credentials)
+                            downloads.download(library.shows.flatMap(\.episodes))
+                            await learning.refresh(credentials)
+                            preparing = false
+                        }
+                    } label: {
+                        HStack {
+                            Text("Preparar para viaje")
+                            Spacer()
+                            if preparing || !downloads.progress.isEmpty { ProgressView() }
+                        }
+                    }
+                    let episodes = library.shows.flatMap(\.episodes)
+                    LabeledContent("Episodios descargados", value: "\(episodes.filter { downloads.isSaved($0) }.count) de \(episodes.count)")
+                    LabeledContent("Audio de preguntas", value: "\(learning.audioProgress.done) de \(learning.audioProgress.total)")
+                    if let refreshed = learning.lastRefresh {
+                        LabeledContent("Preguntas actualizadas", value: refreshed.formatted(date: .abbreviated, time: .shortened))
+                    }
+                } header: {
+                    Text("Sin conexión")
+                } footer: {
+                    Text("Descarga todos los episodios y el audio de todas las preguntas. Mantén la app abierta hasta que termine; luego prueba unos minutos en modo avión.")
                 }
                 Section("Descargas") {
                     LabeledContent("Episodios", value: "\(downloads.saved.count)")

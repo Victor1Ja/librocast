@@ -13,6 +13,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         <nav>
           <Link href="/">Library</Link>
           <Link href="/queue">Queue</Link>
+          <Link href="/notes">Notes</Link>
           <Link href="/settings">Settings</Link>
         </nav>
         <form action={logout}>

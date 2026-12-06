@@ -175,6 +175,10 @@ books/{bookId}/episodes/{n}.v{v}.mp3                   # version v > 1
   worker tick every 15 minutes queues chapters with a `release_at`; `published_at` is the
   release time and every reader (feeds, `/api/library`, the app) filters on it.
   `/feeds/my-queue.xml` combines the books in rotation.
+- **Learning (plan 007):** after each episode a `chapter.quiz` job writes and voices the
+  chapter's questions; `GET /api/app/pack` hands them to the app with signed
+  `/quiz-audio/{item}-{q|a}.mp3` URLs; `POST /api/app/reviews` stores answers;
+  `POST /api/app/notes` takes voice notes, transcribed by a `note.transcribe` job.
 - **App listening API:** `POST /api/app/events`, `GET /api/app/state`, `PUT /api/app/likes`,
   `GET /api/app/home` (suggestions), all with the device's Basic auth.
 - **Auth:** both endpoints require HTTP Basic auth over HTTPS. Feed credentials are separate
@@ -190,7 +194,7 @@ books/{bookId}/episodes/{n}.v{v}.mp3                   # version v > 1
 | `users` | id, username, password_hash (scrypt) — web login; v1 expects one user, created from `ADMIN_*` on first login |
 | `feed_credentials` | id, user_id, label ("iPhone"), username, secret_hash (SHA-256 of 32 random bytes), created_at, revoked_at, last_used_at |
 | `books` | id, user_id, slug, title, author, language, format (epub/pdf), cover_key, source_sha256, status, status_detail, voice_profile_id, style (jsonb), music_enabled, sfx_enabled, host_a_voice, host_b_voice (designed for the book) |
-| `chapters` | id, book_id, index, title, text_key, char_count, status, error, version, feed_episode_id, release_at, skipped, target_chars |
+| `chapters` | id, book_id, index, title, text_key, char_count, status, error, version, feed_episode_id, release_at, skipped, target_chars, quiz_status, quiz_error |
 | `episodes` | id, chapter_id, version (unique per chapter), script_key, audio_key, duration_s, bytes, prompt_version, description (show notes), published_at |
 | `voice_profiles` | id, name, tts_provider, host_a_name, host_a_voice, host_b_name, host_b_voice, settings |
 | `cost_ledger` | id, book_id, chapter_id, provider, unit (chars/tokens), amount, estimated_usd, created_at |
@@ -200,6 +204,10 @@ books/{bookId}/episodes/{n}.v{v}.mp3                   # version v > 1
 | `listening_events` | id, user_id, episode_id, source (player/audio_request/manual), kind, position_s, device, client_event_id, occurred_at |
 | `episode_progress` | user_id, episode_id, position_s, completed_at (heard at 95%), updated_at |
 | `likes` | user_id, episode_id, created_at |
+| `concepts` | id, chapter_id, name, summary |
+| `quiz_items` | id, chapter_id, concept_id, question, answer, rubric, difficulty, question_audio_key, answer_audio_key, prompt_version |
+| `review_logs` | id, user_id, quiz_item_id, rating (1–4), stability, difficulty, due_at, client_id, reviewed_at |
+| `voice_notes` | id, user_id, episode_id, position_s, audio_key, duration_s, transcript, status, client_id, recorded_at |
 
 Jobs live in pg-boss's own schema.
 

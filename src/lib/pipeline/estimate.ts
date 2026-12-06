@@ -40,8 +40,14 @@ export interface ChapterEstimate {
   llmUsd: number;
   voiceUsd: number;
   sfxUsd: number;
+  /** Review questions written and voiced after the episode (plan 007). */
+  quizUsd: number;
   usd: number;
 }
+
+/** A quiz question plus its answer, as voiced. */
+const QUIZ_CHARS_PER_ITEM = 220;
+const QUIZ_OUTPUT_TOKENS = 1500;
 
 export function estimateChapter(
   chapterChars: number,
@@ -55,7 +61,11 @@ export function estimateChapter(
   const llm = llmUsd(model, llmInputTokens, llmOutputTokens);
   const voiceUsd = creditsUsd(dialogueChars * CREDITS.perChar, usdPer1kCredits);
   const sfxUsd = creditsUsd(maxSoundEffects * SFX_SECONDS * CREDITS.perSfxSecond, usdPer1kCredits);
-  return { dialogueChars, llmUsd: llm, voiceUsd, sfxUsd, usd: llm + voiceUsd + sfxUsd };
+  const quizItems = Math.min(8, Math.max(3, Math.round(chapterChars / 2500)));
+  const quizUsd =
+    llmUsd(model, Math.round(Math.min(chapterChars, 120_000) / CHARS_PER_TOKEN) + PROMPT_TOKENS, QUIZ_OUTPUT_TOKENS) +
+    creditsUsd(quizItems * QUIZ_CHARS_PER_ITEM * CREDITS.perChar, usdPer1kCredits);
+  return { dialogueChars, llmUsd: llm, voiceUsd, sfxUsd, quizUsd, usd: llm + voiceUsd + sfxUsd + quizUsd };
 }
 
 /** One-time cost of a book's first episode: the style analysis and the theme music. */

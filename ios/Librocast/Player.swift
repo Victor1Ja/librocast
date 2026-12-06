@@ -234,6 +234,11 @@ enum Progress {
 
     static func markCompleted(_ id: String, _ done: Bool = true) {
         UserDefaults.standard.set(done, forKey: "done:\(id)")
+        guard done else { return }
+        // Finishing an episode keeps the learning streak alive too.
+        var days = Set(UserDefaults.standard.stringArray(forKey: "listen.days") ?? [])
+        days.insert(Learning.day(.now))
+        UserDefaults.standard.set(Array(days), forKey: "listen.days")
     }
 
     /// A bookmark from the server; kept only when it is newer than the one on this phone.

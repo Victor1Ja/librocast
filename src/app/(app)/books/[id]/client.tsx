@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { chooseFeedVersion, deleteBook, generateEpisodes, newVersion, retryChapter } from "../../../actions";
-import { addToQueue, designVoices, markListened, removeFromQueue, resetVoices, setBookAudio, toggleSkip } from "../../../queue-actions";
+import { addToQueue, designVoices, makeQuizzes, markListened, removeFromQueue, resetVoices, setBookAudio, toggleSkip } from "../../../queue-actions";
 import { CopyField } from "../../queue/client";
 import { minutes, StatusBadge, usd } from "../../ui";
 
@@ -32,6 +32,10 @@ export interface ChapterItem {
   /** Future release time set by the schedule, ISO. */
   releaseAt: string | null;
   skipped: boolean;
+  quizStatus: "none" | "queued" | "ready" | "failed";
+  quizError: string | null;
+  quizCount: number;
+  quizUsd: number;
   episodes: { id: string; version: number; durationS: number }[];
 }
 
@@ -73,6 +77,11 @@ export function ChapterTable({
         const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
         // Choosing a version, marking as listened and skipping cost nothing, so no confirmation.
         if (submitter && ["feedChoice", "listenedChoice", "skipChoice"].includes(submitter.name)) return;
+        if (submitter?.name === "quizChoice") {
+          const chapter = chapters.find((c) => c.id === submitter.value);
+          if (chapter && !confirm(`Write and voice review questions for “${chapter.title}” for about ${usd(chapter.quizUsd)}?`)) e.preventDefault();
+          return;
+        }
         if (submitter?.name === "chapterId") {
           // Only "New version" (shown on published chapters) spends money again; Retry resumes a failed run.
           const chapter = chapters.find((c) => c.id === submitter.value);
@@ -176,6 +185,16 @@ export function ChapterTable({
                         </button>
                       )}
                       {c.skipped && <span className="badge badge-neutral">Skipped</span>}
+                      {c.quizStatus === "ready" && <span className="badge badge-ok">Quiz · {c.quizCount} questions</span>}
+                      {c.quizStatus === "queued" && <span className="badge badge-info">Writing quiz</span>}
+                      {c.quizStatus === "failed" && (
+                        <>
+                          <span className="error-line">Quiz failed: {c.quizError?.slice(0, 120)}</span>
+                          <button className="btn-link small" name="quizChoice" value={c.id} formAction={makeQuizzes}>
+                            Retry quiz
+                          </button>
+                        </>
+                      )}
                     </div>
                     {c.status === "failed" && c.error && (
                       <div className="row" style={{ marginTop: 4 }}>
@@ -210,7 +229,8 @@ export function ChapterTable({
             <p className="muted" style={{ marginTop: 6 }}>
               Each episode: Claude reads the chapter and writes a dialogue of about 60% of its length (3–15
               minutes), ElevenLabs voices it (1 credit per character) and adds up to the book&apos;s maximum of short
-              sound effects (40 credits per second). Once per book: Claude studies the book&apos;s style and
+              sound effects (40 credits per second), then Claude writes 3–8 review questions and ElevenLabs voices
+              each question and answer. Once per book: Claude studies the book&apos;s style and
               ElevenLabs composes a 90-second theme (about 900 credits per minute). Credits are priced at your
               plan&apos;s rate; real costs appear on your Anthropic and ElevenLabs bills.
             </p>
@@ -316,6 +336,23 @@ export function BookVoices({ bookId, designed }: { bookId: string; designed: boo
       <input type="hidden" name="bookId" value={bookId} />
       {designed && <span className="badge badge-ok">Voices designed for this book</span>}
       <button className="btn-link small">{designed ? "Use the Settings hosts" : "Design voices for this book"}</button>
+    </form>
+  );
+}
+
+/** Review questions for chapters published before quizzes existed. */
+export function MakeQuizzes({ bookId, count, usd: total }: { bookId: string; count: number; usd: number }) {
+  return (
+    <form
+      action={makeQuizzes}
+      onSubmit={(e) => {
+        if (!confirm(`Write and voice review questions for ${count} chapters for about ${usd(total)}?`)) e.preventDefault();
+      }}
+    >
+      <input type="hidden" name="bookId" value={bookId} />
+      <button className="btn-link small">
+        Make review questions ({count} {count === 1 ? "chapter" : "chapters"}, {usd(total)})
+      </button>
     </form>
   );
 }

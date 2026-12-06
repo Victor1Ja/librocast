@@ -8,6 +8,8 @@ export const keys = {
       ? `books/${bookId}/chapters/${n}/script.v${promptVersion}.json`
       : `books/${bookId}/chapters/${n}/script.v${promptVersion}.e${version}.json`,
   segment: (sha256: string) => `segments/${sha256}.mp3`,
+  quiz: (bookId: string, n: number, promptVersion: string) => `books/${bookId}/chapters/${n}/quiz.v${promptVersion}.json`,
+  voiceNote: (userId: string, noteId: string) => `notes/${userId}/${noteId}.m4a`,
   theme: (bookId: string) => `books/${bookId}/music/theme.mp3`,
   episode: (bookId: string, n: number, version: number) =>
     version === 1 ? `books/${bookId}/episodes/${n}.mp3` : `books/${bookId}/episodes/${n}.v${version}.mp3`,

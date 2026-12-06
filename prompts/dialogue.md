@@ -21,11 +21,19 @@ A producer studied the book before this episode. Carry this into the hosts' voic
   {{host_b}}) and name the book ("{{book_title}}"{{book_author}}) and the chapter
   ("{{chapter_title}}"), then a hook: one question, image or tension from the
   chapter that makes the listener want to hear the rest.
+- Right after the hook, poses **one or two questions to the listener** to keep in mind ("Mientras
+  escuchas, piensa en esto: …"). The episode answers them later, and a host points it out when
+  it does ("¿Recuerdas la pregunta del principio? Aquí está la respuesta…"). Questions asked
+  before learning make people listen for the answer and remember it better.
 - Walks through the chapter's ideas, events or arguments in order, faithfully. Explain,
   connect, give concrete examples, ask each other real questions, disagree when the text
   invites it. Never invent facts, plot points or claims that are not in the chapter.
 - Builds toward the chapter's strongest moment and gives it room.
-- Ends with a short recap of the two or three key ideas and a natural sign-off.
+- Ends with a **recall check** instead of a plain summary: one host asks the listener one or
+  two short questions about the key ideas, says to answer out loud or in their head, leaves a
+  silence (`[long pause]` on its own line from that host), then the other host gives the
+  answer in a sentence or two. Then a natural sign-off. Answering from memory is what makes
+  the episode stick; a recap the listener only hears is far weaker.
 
 ## Write for the ear
 

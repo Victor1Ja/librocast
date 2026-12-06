@@ -6,11 +6,15 @@ export const QUEUES = {
   generate: "chapter.generate",
   tick: "queue.tick",
   voices: "book.voices",
+  quiz: "chapter.quiz",
+  transcribe: "note.transcribe",
 } as const;
 
 export type IngestJob = { bookId: string };
 export type GenerateJob = { chapterId: string };
 export type VoicesJob = { bookId: string };
+export type QuizJob = { chapterId: string };
+export type TranscribeJob = { noteId: string };
 
 /**
  * A worker killed mid-job (a deploy, a crash) stops sending heartbeats, so pg-boss retries the
@@ -49,6 +53,21 @@ export async function enqueueIngest(bookId: string): Promise<void> {
 }
 
 export const VOICES_OPTIONS = { retryLimit: 2, retryDelay: 60, expireInSeconds: 600, ...HEARTBEAT };
+
+export const QUIZ_OPTIONS = { retryLimit: 4, retryDelay: 30, retryBackoff: true, expireInSeconds: 1800, ...HEARTBEAT };
+export const TRANSCRIBE_OPTIONS = { retryLimit: 3, retryDelay: 60, expireInSeconds: 600, ...HEARTBEAT };
+
+export async function enqueueQuizzes(chapterIds: string[]): Promise<void> {
+  if (chapterIds.length === 0) return;
+  await (await producer()).insert(
+    QUEUES.quiz,
+    chapterIds.map((chapterId) => ({ data: { chapterId } satisfies QuizJob, ...QUIZ_OPTIONS })),
+  );
+}
+
+export async function enqueueTranscribe(noteId: string): Promise<void> {
+  await (await producer()).send(QUEUES.transcribe, { noteId } satisfies TranscribeJob, TRANSCRIBE_OPTIONS);
+}
 
 export async function enqueueVoices(bookId: string): Promise<void> {
   await (await producer()).send(QUEUES.voices, { bookId } satisfies VoicesJob, VOICES_OPTIONS);

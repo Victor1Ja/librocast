@@ -133,6 +133,9 @@ export const chapters = pgTable(
     skipped: boolean("skipped").notNull().default(false),
     // Dialogue length chosen by the adaptive queue; null uses the chapter's default.
     targetChars: integer("target_chars"),
+    // Quiz bank for spaced review (plan 007): none → queued → ready | failed.
+    quizStatus: text("quiz_status", { enum: ["none", "queued", "ready", "failed"] }).notNull().default("none"),
+    quizError: text("quiz_error"),
   },
   (t) => [uniqueIndex("chapters_book_index_idx").on(t.bookId, t.index)],
 );
@@ -281,4 +284,90 @@ export const likes = pgTable(
     createdAt: createdAt(),
   },
   (t) => [primaryKey({ columns: [t.userId, t.episodeId] })],
+);
+
+/** Key ideas of a chapter; spaced review schedules what you know per concept (plan 007). */
+export const concepts = pgTable(
+  "concepts",
+  {
+    id: id(),
+    chapterId: uuid("chapter_id")
+      .notNull()
+      .references(() => chapters.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    summary: text("summary").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("concepts_chapter_idx").on(t.chapterId)],
+);
+
+/** A spoken question with its reference answer; both are voiced so the phone only plays audio. */
+export const quizItems = pgTable(
+  "quiz_items",
+  {
+    id: id(),
+    chapterId: uuid("chapter_id")
+      .notNull()
+      .references(() => chapters.id, { onDelete: "cascade" }),
+    conceptId: uuid("concept_id")
+      .notNull()
+      .references(() => concepts.id, { onDelete: "cascade" }),
+    question: text("question").notNull(),
+    answer: text("answer").notNull(),
+    // What a good answer must contain; used to grade spoken answers.
+    rubric: text("rubric").notNull(),
+    difficulty: integer("difficulty").notNull(),
+    questionAudioKey: text("question_audio_key"),
+    answerAudioKey: text("answer_audio_key"),
+    promptVersion: text("prompt_version").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("quiz_items_chapter_idx").on(t.chapterId)],
+);
+
+/** One answered question: the rating (1 again … 4 easy) is what spaced repetition learns from. */
+export const reviewLogs = pgTable(
+  "review_logs",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    quizItemId: uuid("quiz_item_id")
+      .notNull()
+      .references(() => quizItems.id, { onDelete: "cascade" }),
+    rating: integer("rating").notNull(),
+    // The phone's scheduler state after this review, so the web shows the same due dates.
+    stability: numeric("stability", { precision: 10, scale: 4 }),
+    difficulty: numeric("difficulty", { precision: 6, scale: 4 }),
+    dueAt: timestamp("due_at", { withTimezone: true }),
+    clientId: text("client_id").notNull(),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("review_logs_client_idx").on(t.userId, t.clientId),
+    index("review_logs_user_time_idx").on(t.userId, t.reviewedAt),
+  ],
+);
+
+/** A thought recorded while listening; the server transcribes it once it is uploaded. */
+export const voiceNotes = pgTable(
+  "voice_notes",
+  {
+    id: id(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    episodeId: uuid("episode_id").references(() => episodes.id, { onDelete: "set null" }),
+    positionS: integer("position_s"),
+    audioKey: text("audio_key").notNull(),
+    durationS: integer("duration_s").notNull().default(0),
+    transcript: text("transcript"),
+    status: text("status", { enum: ["uploaded", "transcribed", "failed"] }).notNull().default("uploaded"),
+    clientId: text("client_id").notNull(),
+    recordedAt: timestamp("recorded_at", { withTimezone: true }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("voice_notes_client_idx").on(t.userId, t.clientId)],
 );

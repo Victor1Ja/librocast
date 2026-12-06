@@ -1,9 +1,9 @@
 ---
 title: Plan 007 — Offline learning app by 2026-12-24
-last_reviewed: 2026-12-04
+last_reviewed: 2026-12-06
 description: Phased plan for the learning-platform pivot — an offline-first iOS app with quizzes and spaced repetition before the Cuba trip, then the tutor call, daily briefing and voice capture.
 topics: [plans, ios, offline, learning, quiz, spaced-repetition]
-status: proposed
+status: in-progress
 date: 2026-12-03
 author: agent
 ---
@@ -73,6 +73,34 @@ connectivity). Architecture proposed in
 - Spanish and English speech assets downloaded; Premium system voices installed.
 - Every episode, question audio and quiz pack downloaded; several days in airplane mode
   without failures.
+
+## Progress (2026-12-06)
+
+Phase 1 built, with as much of the work as possible on the server (the author's choice):
+
+- **Server:** migration 0008 adds `concepts`, `quiz_items` (question, reference answer, rubric,
+  difficulty, voiced question and answer), `review_logs` (rating plus the phone's scheduler
+  state) and `voice_notes`, and `chapters.quiz_status`. A `chapter.quiz` job runs after every
+  published episode: Claude writes 2–5 concepts and 3–8 spoken questions (`prompts/quiz.md`),
+  ElevenLabs voices each question (host A) and answer (host B); the model's answer and every
+  clip are cached, so retries never pay twice. The book page shows quiz status and a button
+  for chapters published before quizzes existed. Quiz cost is part of the chapter estimate.
+- **Episodes (prompt v4):** one or two questions for the listener after the hook, answered
+  later and pointed out, and a recall check with a pause instead of a plain recap.
+- **API:** `GET /api/app/pack` (concepts and questions with signed audio URLs under
+  `/quiz-audio/`), `POST /api/app/reviews`, `POST`/`GET /api/app/notes` (upload, then a
+  `note.transcribe` job with ElevenLabs Scribe); `GET /api/app/state` also returns the latest
+  review schedule. Web: `/notes` with transcripts; the Queue page shows review counts.
+- **App:** a **Repaso** tab with FSRS-5 (default weights) on the phone, sessions of up to 20
+  (due first, then up to 10 new questions a day, unlocked once the chapter's episode is
+  finished), streak with one forgiven day a week; voice notes from the player's microphone or
+  the "Grabar nota en librocast" shortcut (Action Button), uploaded when online;
+  "Preparar para viaje" downloads every episode and question audio.
+- **Decisions taken:** self-grading (hear the answer, rate Again/Hard/Good/Easy) for the trip;
+  spoken answers graded on the phone stay a later option. Rubrics are already stored for it.
+- **Still needed before the trip:** the paid Apple Developer account and a TestFlight build
+  (free installs expire after seven days); choose the books and generate them; a few days in
+  airplane mode as the checklist says. Downloads still need the app open.
 
 ## Phase 2 — after the trip
 

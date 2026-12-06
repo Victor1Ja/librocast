@@ -89,7 +89,8 @@ describe("generation helpers", () => {
     // 4 effects x 3 s x 40 credits at $0.20 per 1,000 credits.
     expect(e.sfxUsd).toBeCloseTo(0.096, 3);
     expect(estimateChapter(30_000, "claude-sonnet-5-5", 0.2, 0).sfxUsd).toBe(0);
-    expect(e.usd).toBeCloseTo(e.llmUsd + e.voiceUsd + e.sfxUsd, 6);
+    expect(e.usd).toBeCloseTo(e.llmUsd + e.voiceUsd + e.sfxUsd + e.quizUsd, 6);
+    expect(e.quizUsd).toBeGreaterThan(0);
   });
 
   it("charges the theme and style analysis once per book", () => {
@@ -111,6 +112,15 @@ describe("episode versions", () => {
     expect(keys.episode("b", 3, 2)).toBe("books/b/episodes/3.v2.mp3");
     expect(keys.script("b", 3, "2", 1)).toBe("books/b/chapters/3/script.v2.json");
     expect(keys.script("b", 3, "2", 2)).toBe("books/b/chapters/3/script.v2.e2.json");
+  });
+});
+
+describe("quiz", () => {
+  it("sizes the bank to the chapter", async () => {
+    const { quizSize } = await import("@/lib/providers/llm");
+    expect(quizSize(1_000).items).toBe(3);
+    expect(quizSize(12_500).items).toBe(5);
+    expect(quizSize(200_000).items).toBe(8);
   });
 });
 
