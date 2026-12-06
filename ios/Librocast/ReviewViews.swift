@@ -313,7 +313,11 @@ struct NotesView: View {
                         Text(note.recordedAt, style: .date).font(.caption)
                         Text(note.recordedAt, style: .time).font(.caption)
                         Spacer()
-                        Text(minutes(note.duration)).font(.caption.monospacedDigit())
+                        if note.fromTutor == true {
+                            Label("Del tutor", systemImage: "phone.fill").font(.caption)
+                        } else {
+                            Text(minutes(note.duration)).font(.caption.monospacedDigit())
+                        }
                     }
                     .foregroundStyle(.secondary)
                     if let title = note.episodeTitle {
@@ -322,7 +326,7 @@ struct NotesView: View {
                     Text(note.transcript ?? (note.failed ? "No se pudo transcribir." : note.uploaded ? "Transcribiendo…" : "Se subirá al tener conexión."))
                         .foregroundStyle(note.transcript == nil ? .secondary : .primary)
                 }
-                .swipeActions { Button("Borrar", role: .destructive) { notes.delete(note) } }
+                .swipeActions { Button("Borrar", role: .destructive) { notes.delete(note, credentials: credentials) } }
             }
         }
         .navigationTitle("Notas")

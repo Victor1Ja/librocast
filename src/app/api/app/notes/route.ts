@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { authenticateFeed } from "@/lib/auth/feed";
 import { getDb } from "@/lib/db/client";
@@ -81,10 +81,25 @@ export async function GET(request: Request) {
       status: voiceNotes.status,
       transcript: voiceNotes.transcript,
       recordedAt: voiceNotes.recordedAt,
+      audioKey: voiceNotes.audioKey,
     })
     .from(voiceNotes)
     .where(eq(voiceNotes.userId, auth.userId))
     .orderBy(desc(voiceNotes.recordedAt))
     .limit(500);
-  return Response.json({ notes }, { headers: { "Cache-Control": "private, no-store" } });
+  // Notes without audio were saved by the tutor during a call; the phone has never seen them.
+  const body = notes.map(({ audioKey, ...note }) => ({ ...note, source: audioKey ? "voice" : "tutor" }));
+  return Response.json({ notes: body }, { headers: { "Cache-Control": "private, no-store" } });
+}
+
+/** Deletes a note the tutor saved (`?id=` its client id); recorded notes live on the phone. */
+export async function DELETE(request: Request) {
+  const auth = await authenticateFeed(request);
+  if (auth instanceof Response) return auth;
+  const clientId = new URL(request.url).searchParams.get("id");
+  if (!clientId) return Response.json({ error: "Missing id." }, { status: 400 });
+  await getDb()
+    .delete(voiceNotes)
+    .where(and(eq(voiceNotes.userId, auth.userId), eq(voiceNotes.clientId, clientId), isNull(voiceNotes.audioKey)));
+  return new Response(null, { status: 204 });
 }

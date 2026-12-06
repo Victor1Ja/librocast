@@ -13,6 +13,9 @@ struct VoiceNote: Codable, Identifiable {
     var uploaded: Bool
     var transcript: String?
     var failed: Bool
+    /// Saved by the tutor during a call: text only, kept on the server. Optional so notes stored
+    /// by earlier versions still decode.
+    var fromTutor: Bool?
 }
 
 @MainActor
@@ -84,10 +87,18 @@ final class Notes: ObservableObject {
         save()
     }
 
-    func delete(_ note: VoiceNote) {
+    func delete(_ note: VoiceNote, credentials: Credentials) {
         try? FileManager.default.removeItem(at: file(note.id))
         notes.removeAll { $0.id == note.id }
         save()
+        // A tutor note would come back on the next sync unless the server forgets it too.
+        guard note.fromTutor == true, let server = credentials.server else { return }
+        var components = URLComponents(url: server.appending(path: "api/app/notes"), resolvingAgainstBaseURL: false)!
+        components.queryItems = [URLQueryItem(name: "id", value: note.id)]
+        var request = URLRequest(url: components.url!)
+        request.httpMethod = "DELETE"
+        request.setValue(FeedClient.basicAuth(username: credentials.username, password: credentials.password), forHTTPHeaderField: "Authorization")
+        Task { _ = try? await URLSession.shared.data(for: request) }
     }
 
     /// Uploads what is waiting and picks up transcripts; called whenever the app syncs.
@@ -112,16 +123,35 @@ final class Notes: ObservableObject {
         var request = URLRequest(url: server.appending(path: "api/app/notes"))
         request.setValue(auth, forHTTPHeaderField: "Authorization")
         request.cachePolicy = .reloadIgnoringLocalCacheData
-        struct Remote: Decodable { let clientId: String; let status: String; let transcript: String? }
+        struct Remote: Decodable { let clientId: String; let status: String; let transcript: String?; let recordedAt: Date; let source: String? }
         struct Body: Decodable { let notes: [Remote] }
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .custom { decoder in
+            let text = try decoder.singleValueContainer().decode(String.self)
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            return formatter.date(from: text) ?? ISO8601DateFormatter().date(from: text) ?? .now
+        }
         guard let (data, _) = try? await URLSession.shared.data(for: request),
-              let body = try? JSONDecoder().decode(Body.self, from: data) else { return }
+              let body = try? decoder.decode(Body.self, from: data) else { return }
+        let tutorNotes = body.notes.filter { $0.source == "tutor" }
+        // The server is the only copy of the tutor's notes: drop those deleted on the web.
+        let tutorIDs = Set(tutorNotes.map(\.clientId))
+        notes.removeAll { $0.fromTutor == true && !tutorIDs.contains($0.id) }
         for remote in body.notes {
+            if remote.source == "tutor", !notes.contains(where: { $0.id == remote.clientId }) {
+                notes.append(VoiceNote(id: remote.clientId, recordedAt: remote.recordedAt, duration: 0, episodeServerID: nil,
+                                       episodeTitle: nil, position: nil, uploaded: true, transcript: remote.transcript,
+                                       failed: false, fromTutor: true))
+                continue
+            }
             update(remote.clientId) {
                 $0.transcript = remote.transcript
                 $0.failed = remote.status == "failed"
             }
         }
+        notes.sort { $0.recordedAt > $1.recordedAt }
+        save()
     }
 
     private func update(_ id: String, _ change: (inout VoiceNote) -> Void) {
