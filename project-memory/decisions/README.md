@@ -20,3 +20,4 @@ the reasoning and alternatives.
 - [0008 — Books can be EPUB or PDF](./0008-epub-and-pdf-input.md)
 - [0009 — A native iPhone app as librocast's own player (proposed)](./0009-native-iphone-player.md)
 - [0010 — Native iOS companion app for offline learning and conversation (proposed)](./0010-native-app-for-learning.md)
+- [0011 — Mandatory transition to post-quantum cryptography](./0011-post-quantum-transition.md)

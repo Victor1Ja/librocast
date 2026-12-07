@@ -7,6 +7,8 @@ topics: [project-memory, business-context]
 
 # Project Memory — librocast
 
+> **Important notice (2026-12-07):** this project must move to post-quantum cryptography. Before touching encryption, signatures or TLS, read [the decision](./decisions/0011-post-quantum-transition.md).
+
 Why the code does what it does for **librocast**. Captures what code cannot: business
 rules, decisions, flow diagrams, plans, glossary. Follows `../AGENTS_STANDARD.md`.
 
