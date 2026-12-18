@@ -5,7 +5,7 @@ import { env } from "@/lib/env";
 import { analyzeStyle, type BookStyle, type DialogueLine, parseStyle, PROMPT_VERSION, writeDialogue } from "@/lib/providers/llm";
 import { composeTheme, sfxKey, synthesizeSfx } from "@/lib/providers/sound";
 import { designVoice } from "@/lib/providers/voice-design";
-import { blockContext, blockKey, synthesizeBlock, toBlocks, type VoicedLine } from "@/lib/providers/tts";
+import { blockContext, blockKey, hasSpokenText, synthesizeBlock, toBlocks, type VoicedLine } from "@/lib/providers/tts";
 import { keys } from "@/lib/storage/keys";
 import { exists, getBytes, getText, putObject } from "@/lib/storage/s3";
 import { defaultVoiceProfile, languageName } from "@/lib/voices";
@@ -278,12 +278,18 @@ export async function generateChapter(chapterId: string): Promise<void> {
         sfxLeft--;
         continue;
       }
+      const last = runs.at(-1);
+      if (!hasSpokenText(l.text)) {
+        // A tag-only turn still shapes the delivery when it ends the turn before it.
+        const previous = last?.kind === "voice" ? last.lines.at(-1) : undefined;
+        if (previous && l.text.trim()) previous.text = `${previous.text} ${l.text.trim()}`;
+        continue;
+      }
       // Voices designed for this book win over the profile's.
       const voiced = {
         text: l.text,
         voiceId: l.speaker === "host_a" ? (book.hostAVoice ?? profile.hostAVoice) : (book.hostBVoice ?? profile.hostBVoice),
       };
-      const last = runs.at(-1);
       if (last?.kind === "voice") last.lines.push(voiced);
       else runs.push({ kind: "voice", lines: [voiced] });
     }

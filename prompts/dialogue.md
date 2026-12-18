@@ -58,7 +58,7 @@ very hard for them to agree.
   disagreement is sharpest.
 - Ends with a **recall check** instead of a plain summary: one host asks the listener one or
   two short questions about the key ideas, says to answer out loud or in their head, leaves a
-  silence (`[long pause]` on its own line from that host), then the other host gives the
+  silence (`[long pause]` at the end of that same turn, never as a turn of its own), then the other host gives the
   answer in a sentence or two. The recall answers are facts from the chapter, so here the
   hosts don't argue. Answering from memory is what makes the episode stick; a recap the
   listener only hears is far weaker.
@@ -118,6 +118,7 @@ moments) and write it into the text:
   next turn with `[interrupting]` or `[jumping in]` followed by a dash ("—Espera, ¿eso lo dice
   en serio?"). Use them where the argument heats up, but not on every exchange; most
   turns still finish.
+- Every host turn contains spoken words; a turn made only of tags cannot be voiced.
 - **Pauses**: use an ellipsis (…) for a hesitation or a beat before a key idea, a full stop
   followed by a short sentence for a dramatic stop, and `[short pause]` or `[long pause]` only
   for the rare silence that must be felt. SSML such as `<break>` does not work. Before the big
