@@ -32,6 +32,11 @@ function splitLongText(text: string, max: number): string[] {
 }
 
 /** Groups consecutive lines into requests under the per-request character limit. */
+/** ElevenLabs rejects an input that is empty once its audio tags are removed, such as a lone "[long pause]". */
+export function hasSpokenText(text: string): boolean {
+  return /[\p{L}\p{N}]/u.test(text.replace(/\[[^\]]*\]/g, ""));
+}
+
 export function toBlocks(lines: VoicedLine[], max = MAX_BLOCK_CHARS): VoicedLine[][] {
   const blocks: VoicedLine[][] = [];
   let block: VoicedLine[] = [];
