@@ -133,7 +133,8 @@ stateDiagram-v2
 }
 ```
 
-Two hosts discuss the chapter in ~10–15 minutes. The prompt (`prompts/dialogue.md`) is
+Two hosts debate the chapter in ~10–15 minutes: each defends an opposite reading of its
+central question and they rarely agree, while the facts stay faithful to the text. The prompt (`prompts/dialogue.md`) is
 versioned and its version is stored with each script, so episodes can be regenerated
 deliberately ([ADR 0005](../project-memory/decisions/0005-dialogue-only.md)). "New version" on a
 published chapter bumps `chapters.version` and produces a fresh script and episode; earlier
