@@ -199,6 +199,12 @@ books/{bookId}/episodes/{n}.v{v}.mp3                   # version v > 1
   articles or transcripts can be added later as other kinds.
 - **App listening API:** `POST /api/app/events`, `GET /api/app/state`, `PUT /api/app/likes`,
   `GET /api/app/home` (suggestions), all with the device's Basic auth.
+- **Agent API:** for scripts and coding agents, with `Authorization: Bearer $AGENT_API_KEY`
+  (off while the variable is unset). `GET /api/agent/books` lists books;
+  `GET /api/agent/books/{id}` lists chapters with status and estimated cost;
+  `POST /api/agent/books/{id}/generate` with `{"chapters": [8], "mode": "generate" |
+  "new-version", "maxUsd": 2}` queues chapters by index and refuses when the estimate exceeds
+  `maxUsd`. The key acts as the first user (v1 has one) and failures share the login rate limit.
 - **Auth:** both endpoints require HTTP Basic auth over HTTPS. Feed credentials are separate
   from the web login: random passwords, one per device, stored hashed, revocable in the UI.
   Failed attempts (feed, audio and web login) are rate-limited per client IP with lockout

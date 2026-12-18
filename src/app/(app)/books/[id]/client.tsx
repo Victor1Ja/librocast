@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { chooseFeedVersion, deleteBook, generateEpisodes, newVersion, retryChapter } from "../../../actions";
-import { addToQueue, designVoices, makeQuizzes, markListened, removeFromQueue, resetVoices, setBookAudio, toggleSkip } from "../../../queue-actions";
+import { addToQueue, designVoices, makeQuizzes, markListened, removeFromQueue, resetVoices, retryQuiz, setBookAudio, toggleSkip } from "../../../queue-actions";
 import { CopyField } from "../../queue/client";
 import { minutes, StatusBadge, usd } from "../../ui";
 
@@ -75,21 +75,8 @@ export function ChapterTable({
       }}
       onSubmit={(e) => {
         const submitter = (e.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
-        // Choosing a version, marking as listened and skipping cost nothing, so no confirmation.
-        if (submitter && ["feedChoice", "listenedChoice", "skipChoice"].includes(submitter.name)) return;
-        if (submitter?.name === "quizChoice") {
-          const chapter = chapters.find((c) => c.id === submitter.value);
-          if (chapter && !confirm(`Write and voice review questions for “${chapter.title}” for about ${usd(chapter.quizUsd)}?`)) e.preventDefault();
-          return;
-        }
-        if (submitter?.name === "chapterId") {
-          // Only "New version" (shown on published chapters) spends money again; Retry resumes a failed run.
-          const chapter = chapters.find((c) => c.id === submitter.value);
-          if (chapter?.status === "published" && !confirm(`Make a new version of “${chapter.title}” for about ${usd(chapter.usd)}? The current episode stays in the feed.`)) {
-            e.preventDefault();
-          }
-          return;
-        }
+        // Row buttons ask for their own confirmation when they cost money.
+        if (submitter?.dataset.row !== undefined) return;
         if (!confirm(`Generate ${selected.size} episodes for about ${usd(total)}? Charges go to your API accounts.`)) {
           e.preventDefault();
         }
@@ -144,12 +131,7 @@ export function ChapterTable({
                           (ep.id === c.feedEpisodeId ? (
                             <span className="badge badge-ok">In feed</span>
                           ) : (
-                            <button
-                              className="btn-link small"
-                              name="feedChoice"
-                              value={`${c.id}:${ep.id}`}
-                              formAction={chooseFeedVersion}
-                            >
+                            <button className="btn-link small" data-row formAction={chooseFeedVersion.bind(null, c.id, ep.id)}>
                               Put in feed
                             </button>
                           ))}
@@ -164,23 +146,25 @@ export function ChapterTable({
                       {c.feedEpisodeId && !c.releaseAt && (
                         <>
                           {c.heard && <span className="badge badge-ok">Heard</span>}
-                          <button
-                            className="btn-link small"
-                            name="listenedChoice"
-                            value={`${c.feedEpisodeId}:${c.heard ? "0" : "1"}`}
-                            formAction={markListened}
-                          >
+                          <button className="btn-link small" data-row formAction={markListened.bind(null, c.feedEpisodeId, !c.heard)}>
                             {c.heard ? "Mark as unheard" : "Mark as listened"}
                           </button>
                         </>
                       )}
                       {c.status === "published" && (
-                        <button className="btn-link small" name="chapterId" value={c.id} formAction={newVersion}>
+                        <button
+                          className="btn-link small"
+                          data-row
+                          formAction={newVersion.bind(null, c.id)}
+                          onClick={(e) => {
+                            if (!confirm(`Make a new version of “${c.title}” for about ${usd(c.usd)}? The current episode stays in the feed.`)) e.preventDefault();
+                          }}
+                        >
                           New version
                         </button>
                       )}
                       {!c.feedEpisodeId && SELECTABLE.includes(c.status) && (
-                        <button className="btn-link small" name="skipChoice" value={c.id} formAction={toggleSkip}>
+                        <button className="btn-link small" data-row formAction={toggleSkip.bind(null, c.id)}>
                           {c.skipped ? "Include in schedule" : "Skip in schedule"}
                         </button>
                       )}
@@ -190,7 +174,14 @@ export function ChapterTable({
                       {c.quizStatus === "failed" && (
                         <>
                           <span className="error-line">Quiz failed: {c.quizError?.slice(0, 120)}</span>
-                          <button className="btn-link small" name="quizChoice" value={c.id} formAction={makeQuizzes}>
+                          <button
+                            className="btn-link small"
+                            data-row
+                            formAction={retryQuiz.bind(null, c.id)}
+                            onClick={(e) => {
+                              if (!confirm(`Write and voice review questions for “${c.title}” for about ${usd(c.quizUsd)}?`)) e.preventDefault();
+                            }}
+                          >
                             Retry quiz
                           </button>
                         </>
@@ -199,7 +190,7 @@ export function ChapterTable({
                     {c.status === "failed" && c.error && (
                       <div className="row" style={{ marginTop: 4 }}>
                         <span className="error-line">{c.error.slice(0, 200)}</span>
-                        <button className="btn-link small" name="chapterId" value={c.id} formAction={retryChapter}>
+                        <button className="btn-link small" data-row formAction={retryChapter.bind(null, c.id)}>
                           Retry
                         </button>
                       </div>

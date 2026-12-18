@@ -98,20 +98,18 @@ export async function saveListening(form: FormData): Promise<void> {
   revalidatePath("/queue");
 }
 
-export async function markListened(form: FormData): Promise<void> {
+export async function markListened(episodeId: string, listened: boolean, form: FormData): Promise<void> {
   const user = await requireUser();
-  // Inside the chapter table's form, so one value carries the episode and the new state.
-  const [episodeId, value] = String(form.get("listenedChoice")).split(":");
-  await setListened(user.id, episodeId, value === "1");
+  await setListened(user.id, episodeId, listened);
   revalidatePath(`/books/${String(form.get("bookId"))}`);
 }
 
-export async function toggleSkip(form: FormData): Promise<void> {
+export async function toggleSkip(chapterId: string, form: FormData): Promise<void> {
   const { book } = await ownBook(String(form.get("bookId")));
   await getDb()
     .update(chapters)
     .set({ skipped: sql`not ${chapters.skipped}` })
-    .where(and(eq(chapters.id, String(form.get("skipChoice"))), eq(chapters.bookId, book.id)));
+    .where(and(eq(chapters.id, chapterId), eq(chapters.bookId, book.id)));
   revalidatePath(`/books/${book.id}`);
 }
 
@@ -143,7 +141,12 @@ export async function resetVoices(form: FormData): Promise<void> {
 /** Review questions for chapters that already have an episode but no quiz yet (or a failed one). */
 export async function makeQuizzes(form: FormData): Promise<void> {
   const { book } = await ownBook(String(form.get("bookId")));
-  const one = form.get("quizChoice");
-  await enqueueQuizzes(await queueQuizzes(book.id, one ? [String(one)] : undefined));
+  await enqueueQuizzes(await queueQuizzes(book.id));
+  revalidatePath(`/books/${book.id}`);
+}
+
+export async function retryQuiz(chapterId: string, form: FormData): Promise<void> {
+  const { book } = await ownBook(String(form.get("bookId")));
+  await enqueueQuizzes(await queueQuizzes(book.id, [chapterId]));
   revalidatePath(`/books/${book.id}`);
 }
