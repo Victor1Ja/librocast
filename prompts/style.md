@@ -28,9 +28,11 @@ Return:
 - `emphasis_moments`: what kind of moments in this book deserve vocal emphasis (a striking
   maxim, a reversal, a cruel detail, a joke, a revelation) and how to land them (slow down,
   pause before, lower the voice, repeat a key word).
-- `host_dynamic`: how the two hosts should relate for this book (for example one plays the
-  sceptic who pushes back while the other defends the author; or both build suspense
-  together). Keep them equals: each one explains and each one asks.
+- `host_dynamic`: the two opposing positions the hosts will defend for this book, because the
+  show is a debate in which they rarely agree (for example one defends the author while the
+  other is a sceptic; one sides with the protagonist and the other condemns them; one thinks
+  the ideas still hold today and the other thinks they are outdated). Keep them equals: each
+  one explains and each one argues.
 - `tag_palette`: six to ten ElevenLabs audio tags in English square brackets that suit this
   book's emotional range, from calm to its peaks (for example `[thoughtful]`, `[curious]`,
   `[surprised]`, `[sarcastic]`, `[whispers]`, `[sighs]`, `[chuckles]`, `[excited]`). Only

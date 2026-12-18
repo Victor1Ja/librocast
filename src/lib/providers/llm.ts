@@ -6,7 +6,7 @@ import { z } from "zod";
 import { env } from "@/lib/env";
 
 /** Bump when prompts/dialogue.md or prompts/style.md change meaningfully; stored with every script (ADR 0005). */
-export const PROMPT_VERSION = "4";
+export const PROMPT_VERSION = "5";
 
 /** Chapters longer than this are scripted in sections with a running summary. */
 const SECTION_CHARS = 120_000;
