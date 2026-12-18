@@ -4,12 +4,13 @@ import { books, chapters, costLedger, episodes, voiceProfiles } from "@/lib/db/s
 import { env } from "@/lib/env";
 import { analyzeStyle, type BookStyle, type DialogueLine, parseStyle, PROMPT_VERSION, writeDialogue } from "@/lib/providers/llm";
 import { composeTheme, sfxKey, synthesizeSfx } from "@/lib/providers/sound";
+import { transcribeWords } from "@/lib/providers/stt";
 import { designVoice } from "@/lib/providers/voice-design";
 import { blockContext, blockKey, hasSpokenText, type LineTiming, synthesizeBlock, toBlocks, type VoicedLine } from "@/lib/providers/tts";
 import { keys } from "@/lib/storage/keys";
 import { exists, getBytes, getText, putObject } from "@/lib/storage/s3";
 import { defaultVoiceProfile, languageName } from "@/lib/voices";
-import { assembleEpisode, INTRO_S, OUTRO_S, segmentDurations, segmentTimeline } from "./assemble";
+import { assembleEpisode, INTRO_S, OUTRO_S, pausesIn, segmentDurations, segmentTimeline } from "./assemble";
 import { extractEpub } from "./epub";
 import {
   CREDITS,
@@ -18,11 +19,12 @@ import {
   llmUsd,
   MAX_SFX_PER_EPISODE,
   SFX_SECONDS,
+  STT_USD_PER_HOUR,
   targetDialogueChars,
   THEME_SECONDS,
 } from "./estimate";
 import { extractPdf } from "./pdf";
-import { buildTranscript, estimateTranscript, type Host, type SpokenPiece, type Transcript } from "./transcript";
+import { alignToWords, buildTranscript, estimateTranscript, type Host, type SpokenPiece, type Transcript } from "./transcript";
 import { detectFormat, RejectedFileError } from "./types";
 
 export function slugify(text: string): string {
@@ -490,10 +492,23 @@ async function voiceRuns(runs: Run[], voicing: Voicing, cachedOnly: boolean) {
  */
 export async function buildEpisodeTranscript(episodeId: string): Promise<void> {
   const built = await rebuildTranscript(episodeId);
-  if (built) await putObject(built.key, JSON.stringify(built.transcript), "application/json");
+  if (!built) return;
+  await putObject(built.key, JSON.stringify(built.transcript), "application/json");
+  if (built.sttSeconds > 0) {
+    await getDb().insert(costLedger).values({
+      bookId: built.bookId,
+      chapterId: built.chapterId,
+      provider: "elevenlabs-stt",
+      unit: "seconds",
+      amount: built.sttSeconds,
+      estimatedUsd: ((built.sttSeconds / 3600) * STT_USD_PER_HOUR).toFixed(4),
+    });
+  }
 }
 
-export async function rebuildTranscript(episodeId: string): Promise<{ key: string; transcript: Transcript } | null> {
+export async function rebuildTranscript(
+  episodeId: string,
+): Promise<{ key: string; transcript: Transcript; bookId: string; chapterId: string; sttSeconds: number } | null> {
   const db = getDb();
   const [row] = await db
     .select({ episode: episodes, chapter: chapters, book: books })
@@ -524,10 +539,33 @@ export async function rebuildTranscript(episodeId: string): Promise<{ key: strin
     // The theme adds an intro and outro; an episode clearly longer than its speech had one.
     const intro = episode.durationS - speechS > (INTRO_S + OUTRO_S) / 2 ? INTRO_S : 0;
     const timeline = segmentTimeline(lengths, Math.min(speechS, episode.durationS - intro), intro);
+    // Segments voiced before timings were stored: their pauses mark where the lines change.
+    for (const piece of voiced.pieces) {
+      if (piece.timings || piece.lines.length < 2) continue;
+      const scale = lengths[piece.segment] > 0 ? timeline.durations[piece.segment] / lengths[piece.segment] : 1;
+      piece.pauses = (await pausesIn(voiced.segments[piece.segment])).map((p) => ({ start: p.start * scale, end: p.end * scale }));
+    }
     transcript = buildTranscript(voiced.pieces, timeline.starts, timeline.durations, names);
   } else {
     const intro = book.musicEnabled ? INTRO_S : 0;
     transcript = estimateTranscript(script.lines, intro, episode.durationS - (book.musicEnabled ? OUTRO_S : 0), names);
   }
-  return { key, transcript };
+
+  // Sentence pauses are as long as turn changes, so the audio alone cannot place every line.
+  // Hearing the episode once (Scribe, cents per episode) times each line from its own words.
+  let sttSeconds = 0;
+  if (!transcript.exact && env().ELEVENLABS_API_KEY) {
+    try {
+      const audio = await getBytes(episode.audioKey);
+      if (audio) {
+        const words = await transcribeWords(audio, book.language);
+        sttSeconds = episode.durationS;
+        transcript = alignToWords(transcript, words);
+      }
+    } catch (error) {
+      // The estimate is still usable; the lyrics just stay approximate.
+      console.error("transcript speech-to-text:", error);
+    }
+  }
+  return { key, transcript, bookId: book.id, chapterId: chapter.id, sttSeconds };
 }

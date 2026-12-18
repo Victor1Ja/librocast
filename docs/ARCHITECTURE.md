@@ -207,8 +207,13 @@ books/{bookId}/episodes/{n}[.v{v}].transcript.json     # lines with start and en
 - **Transcript (lyrics):** `GET /api/app/episodes/{id}/transcript` returns the episode's lines
   with start and end times. Episodes made before transcripts answer `202` the first time and
   enqueue `episode.transcript`, which rebuilds the voicing plan from the stored script and
-  times it with the cached segments (no new TTS); blocks without stored timings, or a plan
-  whose segments are gone, are spread by text length and the transcript says `exact: false`.
+  times it with the cached segments (no new TTS). Blocks voiced before timings were stored
+  get their lines spread by text length and snapped to the block's silences; since sentence
+  pauses are as long as turn changes, the job then hears the episode once with ElevenLabs
+  Scribe (word timestamps, about $0.04 for 6 minutes, in the cost ledger as `elevenlabs-stt`)
+  and starts each line at its first words. Measured on two real episodes: every line matched,
+  where the estimate alone was off by up to 5 s. Lines not found keep the estimate and the
+  transcript says `exact: false`.
 - **Agent API:** for scripts and coding agents, with `Authorization: Bearer $AGENT_API_KEY`
   (off while the variable is unset). `GET /api/agent/books` lists books;
   `GET /api/agent/books/{id}` lists chapters with status and estimated cost;

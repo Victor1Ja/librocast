@@ -153,6 +153,35 @@ export async function assembleEpisode(
   }
 }
 
+/**
+ * The silences in a voiced segment, in seconds from its start. Hosts leave a short silence
+ * between turns, so these mark where lines change when the timings were not stored.
+ */
+export async function pausesIn(segment: Uint8Array): Promise<{ start: number; end: number }[]> {
+  const dir = await mkdtemp(path.join(tmpdir(), "librocast-"));
+  try {
+    const file = path.join(dir, "segment.mp3");
+    await writeFile(file, segment);
+    const log = await runStderr("ffmpeg", ["-hide_banner", "-nostats", "-i", file, "-af", "silencedetect=noise=-35dB:d=0.18", "-f", "null", "-"]);
+    const starts = [...log.matchAll(/silence_start: ([\d.]+)/g)].map((m) => Number(m[1]));
+    const ends = [...log.matchAll(/silence_end: ([\d.]+)/g)].map((m) => Number(m[1]));
+    return starts.flatMap((start, i) => (ends[i] === undefined ? [] : [{ start, end: ends[i] }]));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** silencedetect reports on stderr. */
+function runStderr(cmd: string, args: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { stdio: ["ignore", "ignore", "pipe"] });
+    let err = "";
+    child.stderr.on("data", (d) => (err += d));
+    child.on("error", reject);
+    child.on("close", (code) => (code === 0 ? resolve(err) : reject(new Error(`${cmd} exited ${code}: ${err.slice(-800)}`))));
+  });
+}
+
 async function durationOf(file: string): Promise<number> {
   const probe = await run("ffprobe", ["-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", file]);
   return Number(probe.trim());

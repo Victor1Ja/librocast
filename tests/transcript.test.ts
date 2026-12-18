@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { segmentTimeline } from "@/lib/pipeline/assemble";
-import { buildTranscript, displayText, estimateTranscript } from "@/lib/pipeline/transcript";
+import { alignToWords, buildTranscript, displayText, estimateTranscript, snapToPauses } from "@/lib/pipeline/transcript";
 
 const names = { host_a: "Ana", host_b: "Leo" };
 
@@ -34,6 +34,36 @@ describe("transcript", () => {
       { speaker: "host_a", name: "Ana", text: "ab", start: 12, end: 14 },
       { speaker: "host_b", name: "Leo", text: "abcdef", start: 14, end: 20 },
     ]);
+  });
+
+  it("moves estimated boundaries into nearby silences, preferring longer ones", () => {
+    const spans = [{ start: 0, end: 5 }, { start: 5, end: 10 }, { start: 10, end: 15 }];
+    const pauses = [{ start: 4.4, end: 4.6 }, { start: 6.2, end: 7 }, { start: 9.9, end: 10.1 }];
+    expect(snapToPauses(spans, pauses)).toEqual([{ start: 0, end: 6.2 }, { start: 7, end: 9.9 }, { start: 10.1, end: 15 }]);
+    // Too few silences, or none within reach, leave the estimate alone.
+    expect(snapToPauses(spans, [{ start: 12, end: 12.2 }])).toEqual(spans);
+    expect(snapToPauses(spans, [{ start: 30, end: 30.2 }, { start: 31, end: 31.2 }])).toEqual(spans);
+  });
+
+  it("places a block's boundaries together, so two close ones do not fight over one silence", () => {
+    // Taken one at a time, the first boundary would grab the silence at 5.2 and leave the second without one.
+    const spans = [{ start: 0, end: 5 }, { start: 5, end: 5.5 }, { start: 5.5, end: 10 }];
+    const pauses = [{ start: 3.9, end: 4.1 }, { start: 5.1, end: 5.3 }];
+    expect(snapToPauses(spans, pauses)).toEqual([{ start: 0, end: 3.9 }, { start: 4.1, end: 5.1 }, { start: 5.3, end: 10 }]);
+  });
+
+  it("re-times lines from the words heard, in order, keeping unmatched ones between their neighbours", () => {
+    const line = (name: string, text: string, start: number, end: number) => ({ speaker: "host_a" as const, name, text, start, end });
+    const estimate = {
+      exact: false,
+      lines: [line("Ana", "Hola, soy Ana.", 6, 9), line("Leo", "¿Qué tal?", 9, 12), line("Ana", "Sigamos con Maquiavelo.", 12, 20)],
+    };
+    const words = ["Hola", "soy", "Ana", "Bien", "gracias", "Sigamos", "con", "Maquiavelo"].map((text, i) => ({ text, start: 6.5 + i }));
+    const t = alignToWords(estimate, words);
+    expect(t.exact).toBe(false);
+    expect(t.lines.map((l) => [l.start, l.end])).toEqual([[6.5, 9], [9, 11.5], [11.5, 20]]);
+    // Words from something else leave the estimate as it was.
+    expect(alignToWords(estimate, [{ text: "otra", start: 1 }])).toBe(estimate);
   });
 
   it("is exact when every line was measured", () => {
