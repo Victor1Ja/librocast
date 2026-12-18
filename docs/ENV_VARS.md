@@ -1,6 +1,6 @@
 ---
 title: Environment Variables — librocast
-last_reviewed: 2026-12-02
+last_reviewed: 2026-12-18
 description: Environment variables used across librocast.
 topics: [docs, env]
 ---
@@ -38,5 +38,6 @@ variables. For local development copy `.env.example` to `.env`. See
 | `ELEVENLABS_USD_PER_1K_CREDITS` | no | `0.20` | Price of 1,000 ElevenLabs credits on your plan (about $0.165–0.20). Turns voice (1 credit/character), sound effects (40/second) and music (about 900/minute) into the dollar estimate and the cost ledger |
 | `WORKER_CONCURRENCY` | no | `1` | Parallel pipeline jobs |
 | `MAX_UPLOAD_MB` | no | `100` | Upload size limit |
+| `AGENT_API_KEY` | no | — | Bearer key (32+ characters) for `/api/agent/*`, so scripts and coding agents can list books and queue chapters; set on `web`. Unset turns the API off (404) |
 | `RAILPACK_NODE_VERSION` | Railway | `22` | Node version Railpack builds with |
 | `RAILPACK_DEPLOY_APT_PACKAGES` | worker | `ffmpeg` | Runtime apt packages for the worker |

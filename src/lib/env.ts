@@ -37,6 +37,12 @@ const schema = z.object({
   VOYAGE_RERANK_MODEL: z.string().default("rerank-2.5"),
   WORKER_CONCURRENCY: z.coerce.number().int().positive().default(1),
   MAX_UPLOAD_MB: z.coerce.number().int().positive().default(100),
+  // Bearer key for /api/agent; the API answers 404 while it is unset.
+  AGENT_API_KEY: z
+    .string()
+    .optional()
+    .transform((v) => v || undefined)
+    .pipe(z.string().min(32).optional()),
 });
 
 export type Env = z.infer<typeof schema>;

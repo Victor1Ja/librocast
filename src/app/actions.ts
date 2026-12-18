@@ -58,26 +58,26 @@ export async function generateEpisodes(form: FormData): Promise<void> {
   revalidatePath(`/books/${book.id}`);
 }
 
-export async function retryChapter(form: FormData): Promise<void> {
+// Row buttons pass their chapter as a bound argument: React replaces the name of a button
+// that has its own formAction, so a name/value pair never reaches the server.
+export async function retryChapter(chapterId: string, form: FormData): Promise<void> {
   const book = await ownBook(String(form.get("bookId")));
   const profile = await defaultVoiceProfile();
-  const queued = await queueChapters(book.id, [String(form.get("chapterId"))], book.voiceProfileId ?? profile.id);
+  const queued = await queueChapters(book.id, [chapterId], book.voiceProfileId ?? profile.id);
   await enqueueGenerate(queued);
   revalidatePath(`/books/${book.id}`);
 }
 
-export async function newVersion(form: FormData): Promise<void> {
+export async function newVersion(chapterId: string, form: FormData): Promise<void> {
   const book = await ownBook(String(form.get("bookId")));
   const profile = await defaultVoiceProfile();
-  const queued = await queueNewVersion(book.id, String(form.get("chapterId")), profile.id);
+  const queued = await queueNewVersion(book.id, chapterId, profile.id);
   await enqueueGenerate(queued);
   revalidatePath(`/books/${book.id}`);
 }
 
-export async function chooseFeedVersion(form: FormData): Promise<void> {
+export async function chooseFeedVersion(chapterId: string, episodeId: string, form: FormData): Promise<void> {
   const book = await ownBook(String(form.get("bookId")));
-  // The button sits inside the chapter table's form, so one value carries both ids.
-  const [chapterId, episodeId] = String(form.get("feedChoice")).split(":");
   await setFeedEpisode(book.id, chapterId, episodeId);
   revalidatePath(`/books/${book.id}`);
 }
