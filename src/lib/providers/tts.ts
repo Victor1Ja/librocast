@@ -85,10 +85,27 @@ export function blockKey(block: VoicedLine[], model: string, language: string | 
     .digest("hex");
 }
 
-export async function synthesizeBlock(block: VoicedLine[], language: string | null, context: BlockContext = {}): Promise<Uint8Array> {
+/** When each input of a block is spoken, in seconds from the start of the block's audio. */
+export interface LineTiming {
+  start: number;
+  end: number;
+}
+
+export interface VoicedBlock {
+  audio: Uint8Array;
+  timings: LineTiming[];
+}
+
+interface DialogueWithTimestamps {
+  audio_base64: string;
+  voice_segments: { start_time_seconds: number; end_time_seconds: number; dialogue_input_index: number }[];
+}
+
+/** The timestamps variant costs the same and reports when each input is spoken, for the transcript. */
+export async function synthesizeBlock(block: VoicedLine[], language: string | null, context: BlockContext = {}): Promise<VoicedBlock> {
   const { ELEVENLABS_API_KEY, ELEVENLABS_MODEL } = env();
   if (!ELEVENLABS_API_KEY) throw new Error("ELEVENLABS_API_KEY is not set on the worker service.");
-  const response = await fetch("https://api.elevenlabs.io/v1/text-to-dialogue?output_format=mp3_44100_128", {
+  const response = await fetch("https://api.elevenlabs.io/v1/text-to-dialogue/with-timestamps?output_format=mp3_44100_128", {
     method: "POST",
     headers: { "xi-api-key": ELEVENLABS_API_KEY, "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -108,5 +125,15 @@ export async function synthesizeBlock(block: VoicedLine[], language: string | nu
     }
     throw new Error(`ElevenLabs ${response.status}: ${body}`);
   }
-  return new Uint8Array(await response.arrayBuffer());
+  const result = (await response.json()) as Partial<DialogueWithTimestamps>;
+  if (!result.audio_base64) throw new Error("ElevenLabs returned no audio.");
+  // An input may come back as several segments; its span runs from the first to the last.
+  // Missing timings only make the transcript estimate them, so they never fail an episode.
+  const timings = block.map((_, i) => {
+    const own = (result.voice_segments ?? []).filter((s) => s.dialogue_input_index === i);
+    return own.length
+      ? { start: Math.min(...own.map((s) => s.start_time_seconds)), end: Math.max(...own.map((s) => s.end_time_seconds)) }
+      : { start: NaN, end: NaN };
+  });
+  return { audio: new Uint8Array(Buffer.from(result.audio_base64, "base64")), timings };
 }

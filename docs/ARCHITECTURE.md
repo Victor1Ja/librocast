@@ -107,12 +107,15 @@ stateDiagram-v2
    fallbacks.
 5. **Synthesize.** Sound-effect lines (`speaker: "sfx"`) become 3-second ElevenLabs sound
    effects cached by description. The host lines between them are cut into blocks of at most 2,000 characters (ElevenLabs'
-   limit for `POST /v1/text-to-dialogue`), each sent with the two host voices. Block audio is
-   stored in S3 under `sha256(provider, model, language, lines)`, so retries never pay twice.
+   limit for `POST /v1/text-to-dialogue/with-timestamps`), each sent with the two host voices. Block audio is
+   stored in S3 under `sha256(provider, model, language, lines)`, so retries never pay twice,
+   with the start and end of each line beside it (`.timings.json`).
 6. **Assemble.** `ffmpeg` concatenates speech and effects, adds the book's theme (composed
    once with ElevenLabs Music from `style.music_brief`) as a 6 s intro, a ducked bed under
    the voices and an 8 s outro, loudness-normalizes to −16 LUFS, encodes MP3 stereo 128 kbps,
-   writes ID3 tags and cover art.
+   writes ID3 tags and cover art. The probed length of each segment, scaled to the joined
+   speech and shifted by the intro, places every line in the episode: the transcript
+   (`{n}.transcript.json`: speaker, name, text, start, end) that the app shows as lyrics.
 7. **Publish.** The episode is stored with its show notes. A chapter's first episode goes in
    the feed; later versions wait until the user picks "Put in feed" on the book page
    (`chapters.feed_episode_id`).
@@ -149,9 +152,11 @@ books/{bookId}/chapters/{n}/text.txt
 books/{bookId}/chapters/{n}/script.v{prompt}.json      # episode version 1
 books/{bookId}/chapters/{n}/script.v{prompt}.e{v}.json # episode version v > 1
 segments/{sha256}.mp3                                  # dialogue blocks and sound effects
+segments/{sha256}.timings.json                         # when each line of a block is spoken
 books/{bookId}/music/theme.mp3                         # the book's theme
 books/{bookId}/episodes/{n}.mp3                        # version 1
 books/{bookId}/episodes/{n}.v{v}.mp3                   # version v > 1
+books/{bookId}/episodes/{n}[.v{v}].transcript.json     # lines with start and end, for lyrics
 ```
 
 ## Feed delivery
@@ -199,6 +204,11 @@ books/{bookId}/episodes/{n}.v{v}.mp3                   # version v > 1
   articles or transcripts can be added later as other kinds.
 - **App listening API:** `POST /api/app/events`, `GET /api/app/state`, `PUT /api/app/likes`,
   `GET /api/app/home` (suggestions), all with the device's Basic auth.
+- **Transcript (lyrics):** `GET /api/app/episodes/{id}/transcript` returns the episode's lines
+  with start and end times. Episodes made before transcripts answer `202` the first time and
+  enqueue `episode.transcript`, which rebuilds the voicing plan from the stored script and
+  times it with the cached segments (no new TTS); blocks without stored timings, or a plan
+  whose segments are gone, are spread by text length and the transcript says `exact: false`.
 - **Agent API:** for scripts and coding agents, with `Authorization: Bearer $AGENT_API_KEY`
   (off while the variable is unset). `GET /api/agent/books` lists books;
   `GET /api/agent/books/{id}` lists chapters with status and estimated cost;

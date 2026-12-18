@@ -3,7 +3,9 @@
 Native player from [plan 006](../project-memory/plans/006-iphone-app.md): sign in with your
 librocast account, then every book with episodes shows up on **Inicio**; liked episodes go to
 **Me gusta**. Playback keeps going with the screen locked, moves on to the next episode and
-answers AirPods and lock-screen controls.
+answers AirPods and lock-screen controls. In the full player, the speech bubble opens the
+episode's transcript, which scrolls with the audio like song lyrics; tapping a line jumps
+there. Transcripts are kept on the phone once loaded.
 
 Requirements: Xcode 27, iOS 26 or later, your Apple ID in Xcode → Settings → Accounts (free
 personal team; installs expire after seven days), Developer Mode on the iPhone.
