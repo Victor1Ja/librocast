@@ -23,6 +23,8 @@ export const CREDITS = { perChar: 1, perSfxSecond: 40, perMusicMinute: 900 } as 
 export const MAX_SFX_PER_EPISODE = 4;
 export const SFX_SECONDS = 3;
 export const THEME_SECONDS = 90;
+/** ElevenLabs Scribe, per hour of audio; only used to time transcripts of episodes made before them. */
+export const STT_USD_PER_HOUR = 0.4;
 const STYLE_SAMPLE_CHARS = 5 * 6000;
 const STYLE_OUTPUT_TOKENS = 2000;
 

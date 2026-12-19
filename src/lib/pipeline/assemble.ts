@@ -27,11 +27,47 @@ export interface EpisodeTags {
 export interface AssembledEpisode {
   data: Uint8Array;
   durationS: number;
+  /** Where each input segment starts in the finished episode, for the transcript. */
+  segmentStartsS: number[];
+  segmentDurationsS: number[];
 }
 
 // Theme alone before the hosts start and after they finish, like a show's intro and outro.
-const INTRO_S = 6;
-const OUTRO_S = 8;
+export const INTRO_S = 6;
+export const OUTRO_S = 8;
+
+/**
+ * Starts and lengths of the segments once joined, shifted by the intro. MP3 frame padding makes
+ * the probed lengths add up to slightly more or less than the joined speech, so they are
+ * scaled to it and line times do not drift towards the end.
+ */
+export function segmentTimeline(durations: number[], speechS: number, offsetS: number) {
+  const total = durations.reduce((a, b) => a + b, 0);
+  const scale = total > 0 ? speechS / total : 1;
+  const starts: number[] = [];
+  let at = offsetS;
+  for (const d of durations) {
+    starts.push(at);
+    at += d * scale;
+  }
+  return { starts, durations: durations.map((d) => d * scale) };
+}
+
+/** Lengths of already voiced segments, to time the transcript of an episode made before transcripts. */
+export async function segmentDurations(segments: Uint8Array[]): Promise<number[]> {
+  const dir = await mkdtemp(path.join(tmpdir(), "librocast-"));
+  try {
+    const out: number[] = [];
+    for (const [i, segment] of segments.entries()) {
+      const file = path.join(dir, `${i}.mp3`);
+      await writeFile(file, segment);
+      out.push(await durationOf(file));
+    }
+    return out;
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
 // Single-pass loudnorm can overshoot its true-peak target (measured −0.8 dBFS); MP3 encoding adds more.
 const LIMITER = "alimiter=limit=0.79:level=false";
 
@@ -49,10 +85,12 @@ export async function assembleEpisode(
   const dir = await mkdtemp(path.join(tmpdir(), "librocast-"));
   try {
     const list: string[] = [];
+    const lengths: number[] = [];
     for (const [i, segment] of segments.entries()) {
       const file = path.join(dir, `${String(i).padStart(4, "0")}.mp3`);
       await writeFile(file, segment);
       list.push(`file '${file}'`);
+      lengths.push(await durationOf(file));
     }
     const listFile = path.join(dir, "list.txt");
     await writeFile(listFile, list.join("\n"));
@@ -103,10 +141,45 @@ export async function assembleEpisode(
     );
     await run("ffmpeg", args);
 
-    return { data: new Uint8Array(await readFile(out)), durationS: Math.round(await durationOf(out)) };
+    const timeline = segmentTimeline(lengths, speechS, theme ? INTRO_S : 0);
+    return {
+      data: new Uint8Array(await readFile(out)),
+      durationS: Math.round(await durationOf(out)),
+      segmentStartsS: timeline.starts,
+      segmentDurationsS: timeline.durations,
+    };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+/**
+ * The silences in a voiced segment, in seconds from its start. Hosts leave a short silence
+ * between turns, so these mark where lines change when the timings were not stored.
+ */
+export async function pausesIn(segment: Uint8Array): Promise<{ start: number; end: number }[]> {
+  const dir = await mkdtemp(path.join(tmpdir(), "librocast-"));
+  try {
+    const file = path.join(dir, "segment.mp3");
+    await writeFile(file, segment);
+    const log = await runStderr("ffmpeg", ["-hide_banner", "-nostats", "-i", file, "-af", "silencedetect=noise=-35dB:d=0.18", "-f", "null", "-"]);
+    const starts = [...log.matchAll(/silence_start: ([\d.]+)/g)].map((m) => Number(m[1]));
+    const ends = [...log.matchAll(/silence_end: ([\d.]+)/g)].map((m) => Number(m[1]));
+    return starts.flatMap((start, i) => (ends[i] === undefined ? [] : [{ start, end: ends[i] }]));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+/** silencedetect reports on stderr. */
+function runStderr(cmd: string, args: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { stdio: ["ignore", "ignore", "pipe"] });
+    let err = "";
+    child.stderr.on("data", (d) => (err += d));
+    child.on("error", reject);
+    child.on("close", (code) => (code === 0 ? resolve(err) : reject(new Error(`${cmd} exited ${code}: ${err.slice(-800)}`))));
+  });
 }
 
 async function durationOf(file: string): Promise<number> {

@@ -32,7 +32,8 @@ final class Player: ObservableObject {
     init() {
         configureSession()
         configureRemoteCommands()
-        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 1, preferredTimescale: 2), queue: .main) { [weak self] time in
+        // Twice a second, so the transcript's highlight follows the voices closely.
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(seconds: 0.5, preferredTimescale: 600), queue: .main) { [weak self] time in
             self?.tick(time)
         }
         itemObserver = player.observe(\.currentItem, options: [.new]) { [weak self] player, _ in

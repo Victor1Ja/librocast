@@ -4,12 +4,13 @@ import { books, chapters, costLedger, episodes, voiceProfiles } from "@/lib/db/s
 import { env } from "@/lib/env";
 import { analyzeStyle, type BookStyle, type DialogueLine, parseStyle, PROMPT_VERSION, writeDialogue } from "@/lib/providers/llm";
 import { composeTheme, sfxKey, synthesizeSfx } from "@/lib/providers/sound";
+import { transcribeWords } from "@/lib/providers/stt";
 import { designVoice } from "@/lib/providers/voice-design";
-import { blockContext, blockKey, hasSpokenText, synthesizeBlock, toBlocks, type VoicedLine } from "@/lib/providers/tts";
+import { blockContext, blockKey, hasSpokenText, type LineTiming, synthesizeBlock, toBlocks, type VoicedLine } from "@/lib/providers/tts";
 import { keys } from "@/lib/storage/keys";
 import { exists, getBytes, getText, putObject } from "@/lib/storage/s3";
 import { defaultVoiceProfile, languageName } from "@/lib/voices";
-import { assembleEpisode } from "./assemble";
+import { assembleEpisode, INTRO_S, OUTRO_S, pausesIn, segmentDurations, segmentTimeline } from "./assemble";
 import { extractEpub } from "./epub";
 import {
   CREDITS,
@@ -18,10 +19,12 @@ import {
   llmUsd,
   MAX_SFX_PER_EPISODE,
   SFX_SECONDS,
+  STT_USD_PER_HOUR,
   targetDialogueChars,
   THEME_SECONDS,
 } from "./estimate";
 import { extractPdf } from "./pdf";
+import { alignToWords, buildTranscript, estimateTranscript, type Host, type SpokenPiece, type Transcript } from "./transcript";
 import { detectFormat, RejectedFileError } from "./types";
 
 export function slugify(text: string): string {
@@ -266,65 +269,17 @@ export async function generateChapter(chapterId: string): Promise<void> {
     }
 
     await setChapter(chapterId, { status: "synthesizing" });
-    // Sound-effect cues split the dialogue, so each run of host lines is voiced on its own.
-    const runs: ({ kind: "voice"; lines: VoicedLine[] } | { kind: "sfx"; description: string })[] = [];
     // Read again: the style may have been analysed after `book` was loaded.
     const style = parseStyle((await db.select({ style: books.style }).from(books).where(eq(books.id, book.id)))[0]?.style);
+    const voices = hostVoices(book, profile);
     // The prompt asks for the book's cap; this keeps a model that overshoots from costing more.
-    let sfxLeft = book.sfxEnabled ? (style?.max_sound_effects ?? MAX_SFX_PER_EPISODE) : 0;
-    for (const l of lines) {
-      if (l.speaker === "sfx") {
-        if (sfxLeft > 0 && l.text.trim()) runs.push({ kind: "sfx", description: l.text.trim() });
-        sfxLeft--;
-        continue;
-      }
-      const last = runs.at(-1);
-      if (!hasSpokenText(l.text)) {
-        // A tag-only turn still shapes the delivery when it ends the turn before it.
-        const previous = last?.kind === "voice" ? last.lines.at(-1) : undefined;
-        if (previous && l.text.trim()) previous.text = `${previous.text} ${l.text.trim()}`;
-        continue;
-      }
-      // Voices designed for this book win over the profile's.
-      const voiced = {
-        text: l.text,
-        voiceId: l.speaker === "host_a" ? (book.hostAVoice ?? profile.hostAVoice) : (book.hostBVoice ?? profile.hostBVoice),
-      };
-      if (last?.kind === "voice") last.lines.push(voiced);
-      else runs.push({ kind: "voice", lines: [voiced] });
-    }
-    const segments: Uint8Array[] = [];
-    let paidChars = 0;
-    let sfxSeconds = 0;
-    for (const run of runs) {
-      if (run.kind === "sfx") {
-        const key = keys.segment(sfxKey(run.description));
-        const cached = (await exists(key)) ? await getBytes(key) : null;
-        if (cached) {
-          segments.push(cached);
-          continue;
-        }
-        const audio = await synthesizeSfx(run.description);
-        await putObject(key, audio, "audio/mpeg");
-        segments.push(audio);
-        sfxSeconds += SFX_SECONDS;
-        continue;
-      }
-      const blocks = toBlocks(run.lines);
-      for (const [i, block] of blocks.entries()) {
-        const context = blockContext(blocks, i, style?.voice_stability);
-        const key = keys.segment(blockKey(block, ELEVENLABS_MODEL, book.language, context));
-        const cached = (await exists(key)) ? await getBytes(key) : null;
-        if (cached) {
-          segments.push(cached);
-          continue;
-        }
-        const audio = await synthesizeBlock(block, book.language, context);
-        await putObject(key, audio, "audio/mpeg");
-        segments.push(audio);
-        paidChars += block.reduce((n, l) => n + l.text.length, 0);
-      }
-    }
+    const runs = planRuns(lines, voices, book.sfxEnabled ? (style?.max_sound_effects ?? MAX_SFX_PER_EPISODE) : 0);
+    const { segments, pieces, paidChars, sfxSeconds } = (await voiceRuns(runs, {
+      language: book.language,
+      model: ELEVENLABS_MODEL,
+      stability: style?.voice_stability,
+      voices,
+    }, false))!;
     if (sfxSeconds > 0) {
       await db.insert(costLedger).values({
         bookId: book.id,
@@ -358,6 +313,11 @@ export async function generateChapter(chapterId: string): Promise<void> {
     );
     const audioKey = keys.episode(book.id, chapter.index, chapter.version);
     await putObject(audioKey, episode.data, "audio/mpeg");
+    const transcript = buildTranscript(pieces, episode.segmentStartsS, episode.segmentDurationsS, {
+      host_a: profile.hostAName,
+      host_b: profile.hostBName,
+    });
+    await putObject(keys.transcript(book.id, chapter.index, chapter.version), JSON.stringify(transcript), "application/json");
 
     const values = {
       chapterId,
@@ -434,4 +394,178 @@ export async function setFeedEpisode(bookId: string, chapterId: string, episodeI
     .where(and(eq(episodes.id, episodeId), eq(chapters.id, chapterId), eq(chapters.bookId, bookId)));
   if (!episode) throw new Error("Episode not found");
   await db.update(chapters).set({ feedEpisodeId: episode.id }).where(eq(chapters.id, chapterId));
+}
+
+type Run = { kind: "voice"; lines: VoicedLine[] } | { kind: "sfx"; description: string };
+
+function hostVoices(
+  book: { hostAVoice: string | null; hostBVoice: string | null },
+  profile: { hostAVoice: string; hostBVoice: string },
+): Record<Host, string> {
+  // Voices designed for this book win over the profile's.
+  return { host_a: book.hostAVoice ?? profile.hostAVoice, host_b: book.hostBVoice ?? profile.hostBVoice };
+}
+
+/** Sound-effect cues split the dialogue, so each run of host lines is voiced on its own. */
+function planRuns(lines: DialogueLine[], voices: Record<Host, string>, sfxCap: number): Run[] {
+  const runs: Run[] = [];
+  let sfxLeft = sfxCap;
+  for (const l of lines) {
+    if (l.speaker === "sfx") {
+      if (sfxLeft > 0 && l.text.trim()) runs.push({ kind: "sfx", description: l.text.trim() });
+      sfxLeft--;
+      continue;
+    }
+    const last = runs.at(-1);
+    if (!hasSpokenText(l.text)) {
+      // A tag-only turn still shapes the delivery when it ends the turn before it.
+      const previous = last?.kind === "voice" ? last.lines.at(-1) : undefined;
+      if (previous && l.text.trim()) previous.text = `${previous.text} ${l.text.trim()}`;
+      continue;
+    }
+    const voiced = { text: l.text, voiceId: voices[l.speaker] };
+    if (last?.kind === "voice") last.lines.push(voiced);
+    else runs.push({ kind: "voice", lines: [voiced] });
+  }
+  return runs;
+}
+
+interface Voicing {
+  language: string | null;
+  model: string;
+  stability?: number;
+  voices: Record<Host, string>;
+}
+
+/**
+ * Voices every run, reusing segments already in the bucket so a retry never pays twice. With
+ * cachedOnly it pays for nothing and returns null when a segment is missing.
+ */
+async function voiceRuns(runs: Run[], voicing: Voicing, cachedOnly: boolean) {
+  const segments: Uint8Array[] = [];
+  const pieces: SpokenPiece[] = [];
+  let paidChars = 0;
+  let sfxSeconds = 0;
+  for (const run of runs) {
+    if (run.kind === "sfx") {
+      const key = keys.segment(sfxKey(run.description));
+      const cached = (await exists(key)) ? await getBytes(key) : null;
+      if (cached) {
+        segments.push(cached);
+        continue;
+      }
+      if (cachedOnly) return null;
+      const audio = await synthesizeSfx(run.description);
+      await putObject(key, audio, "audio/mpeg");
+      segments.push(audio);
+      sfxSeconds += SFX_SECONDS;
+      continue;
+    }
+    const blocks = toBlocks(run.lines);
+    for (const [i, block] of blocks.entries()) {
+      const context = blockContext(blocks, i, voicing.stability);
+      const sha = blockKey(block, voicing.model, voicing.language, context);
+      const lines = block.map((l) => ({ speaker: (l.voiceId === voicing.voices.host_a ? "host_a" : "host_b") as Host, text: l.text }));
+      const cached = (await exists(keys.segment(sha))) ? await getBytes(keys.segment(sha)) : null;
+      if (cached) {
+        const stored = await getText(keys.segmentTimings(sha));
+        pieces.push({ segment: segments.length, lines, timings: stored ? (JSON.parse(stored) as LineTiming[]) : null });
+        segments.push(cached);
+        continue;
+      }
+      if (cachedOnly) return null;
+      const voiced = await synthesizeBlock(block, voicing.language, context);
+      await putObject(keys.segment(sha), voiced.audio, "audio/mpeg");
+      await putObject(keys.segmentTimings(sha), JSON.stringify(voiced.timings), "application/json");
+      pieces.push({ segment: segments.length, lines, timings: voiced.timings });
+      segments.push(voiced.audio);
+      paidChars += block.reduce((n, l) => n + l.text.length, 0);
+    }
+  }
+  return { segments, pieces, paidChars, sfxSeconds };
+}
+
+/**
+ * Transcript for an episode made before transcripts existed. It rebuilds the voicing plan from
+ * the stored script and times it with the cached segments, so it pays for nothing; if a
+ * segment is gone (voices changed since), it spreads the script over the speech instead.
+ */
+export async function buildEpisodeTranscript(episodeId: string): Promise<void> {
+  const built = await rebuildTranscript(episodeId);
+  if (!built) return;
+  await putObject(built.key, JSON.stringify(built.transcript), "application/json");
+  if (built.sttSeconds > 0) {
+    await getDb().insert(costLedger).values({
+      bookId: built.bookId,
+      chapterId: built.chapterId,
+      provider: "elevenlabs-stt",
+      unit: "seconds",
+      amount: built.sttSeconds,
+      estimatedUsd: ((built.sttSeconds / 3600) * STT_USD_PER_HOUR).toFixed(4),
+    });
+  }
+}
+
+export async function rebuildTranscript(
+  episodeId: string,
+): Promise<{ key: string; transcript: Transcript; bookId: string; chapterId: string; sttSeconds: number } | null> {
+  const db = getDb();
+  const [row] = await db
+    .select({ episode: episodes, chapter: chapters, book: books })
+    .from(episodes)
+    .innerJoin(chapters, eq(chapters.id, episodes.chapterId))
+    .innerJoin(books, eq(books.id, chapters.bookId))
+    .where(eq(episodes.id, episodeId));
+  if (!row) return null;
+  const { episode, chapter, book } = row;
+  const key = keys.transcript(book.id, chapter.index, episode.version);
+  if (await exists(key)) return null;
+  const stored = await getText(episode.scriptKey);
+  if (!stored) throw new Error("The episode's script is missing from storage.");
+  const script = JSON.parse(stored) as StoredScript;
+  const [profile] = book.voiceProfileId
+    ? await db.select().from(voiceProfiles).where(eq(voiceProfiles.id, book.voiceProfileId))
+    : [await defaultVoiceProfile()];
+  const names = { host_a: script.hosts?.host_a ?? profile.hostAName, host_b: script.hosts?.host_b ?? profile.hostBName };
+  const style = parseStyle(book.style);
+  const voices = hostVoices(book, profile);
+  const runs = planRuns(script.lines, voices, book.sfxEnabled ? (style?.max_sound_effects ?? MAX_SFX_PER_EPISODE) : 0);
+  const voiced = await voiceRuns(runs, { language: book.language, model: env().ELEVENLABS_MODEL, stability: style?.voice_stability, voices }, true);
+
+  let transcript: Transcript;
+  if (voiced) {
+    const lengths = await segmentDurations(voiced.segments);
+    const speechS = lengths.reduce((a, b) => a + b, 0);
+    // The theme adds an intro and outro; an episode clearly longer than its speech had one.
+    const intro = episode.durationS - speechS > (INTRO_S + OUTRO_S) / 2 ? INTRO_S : 0;
+    const timeline = segmentTimeline(lengths, Math.min(speechS, episode.durationS - intro), intro);
+    // Segments voiced before timings were stored: their pauses mark where the lines change.
+    for (const piece of voiced.pieces) {
+      if (piece.timings || piece.lines.length < 2) continue;
+      const scale = lengths[piece.segment] > 0 ? timeline.durations[piece.segment] / lengths[piece.segment] : 1;
+      piece.pauses = (await pausesIn(voiced.segments[piece.segment])).map((p) => ({ start: p.start * scale, end: p.end * scale }));
+    }
+    transcript = buildTranscript(voiced.pieces, timeline.starts, timeline.durations, names);
+  } else {
+    const intro = book.musicEnabled ? INTRO_S : 0;
+    transcript = estimateTranscript(script.lines, intro, episode.durationS - (book.musicEnabled ? OUTRO_S : 0), names);
+  }
+
+  // Sentence pauses are as long as turn changes, so the audio alone cannot place every line.
+  // Hearing the episode once (Scribe, cents per episode) times each line from its own words.
+  let sttSeconds = 0;
+  if (!transcript.exact && env().ELEVENLABS_API_KEY) {
+    try {
+      const audio = await getBytes(episode.audioKey);
+      if (audio) {
+        const words = await transcribeWords(audio, book.language);
+        sttSeconds = episode.durationS;
+        transcript = alignToWords(transcript, words);
+      }
+    } catch (error) {
+      // The estimate is still usable; the lyrics just stay approximate.
+      console.error("transcript speech-to-text:", error);
+    }
+  }
+  return { key, transcript, bookId: book.id, chapterId: chapter.id, sttSeconds };
 }

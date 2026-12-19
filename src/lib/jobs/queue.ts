@@ -10,6 +10,7 @@ export const QUEUES = {
   transcribe: "note.transcribe",
   index: "source.index",
   tutorProcess: "tutor.process",
+  transcript: "episode.transcript",
 } as const;
 
 export type IngestJob = { bookId: string };
@@ -19,6 +20,7 @@ export type QuizJob = { chapterId: string };
 export type TranscribeJob = { noteId: string };
 export type IndexJob = { bookId: string };
 export type TutorProcessJob = { callId: string };
+export type TranscriptJob = { episodeId: string };
 
 /**
  * A worker killed mid-job (a deploy, a crash) stops sending heartbeats, so pg-boss retries the
@@ -79,6 +81,17 @@ export async function enqueueTutorProcess(callId: string, delaySeconds = 60): Pr
     ...TUTOR_PROCESS_OPTIONS,
     startAfter: delaySeconds,
     singletonKey: `tutor:${callId}`,
+  });
+}
+
+// Uses only cached audio, so a failure has nothing to resume; the app asks again later.
+export const TRANSCRIPT_OPTIONS = { retryLimit: 1, retryDelay: 30, expireInSeconds: 600, ...HEARTBEAT };
+
+/** One job per episode however many times the app asks while it runs. */
+export async function enqueueTranscript(episodeId: string): Promise<void> {
+  await (await producer()).send(QUEUES.transcript, { episodeId } satisfies TranscriptJob, {
+    ...TRANSCRIPT_OPTIONS,
+    singletonKey: `transcript:${episodeId}`,
   });
 }
 

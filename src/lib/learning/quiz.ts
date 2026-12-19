@@ -94,7 +94,7 @@ export async function generateQuiz(chapterId: string): Promise<void> {
         const context = stability !== undefined ? { stability } : {};
         const key = keys.segment(blockKey(block, ELEVENLABS_MODEL, book.language, context));
         if (!(await exists(key))) {
-          await putObject(key, await synthesizeBlock(block, book.language, context), "audio/mpeg");
+          await putObject(key, (await synthesizeBlock(block, book.language, context)).audio, "audio/mpeg");
           paidChars += text.length;
         }
         voiced[field] = key;

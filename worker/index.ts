@@ -16,6 +16,8 @@ import {
   TICK_OPTIONS,
   TRANSCRIBE_OPTIONS,
   type TranscribeJob,
+  TRANSCRIPT_OPTIONS,
+  type TranscriptJob,
   enqueueTutorProcess,
   TUTOR_PROCESS_OPTIONS,
   type TutorProcessJob,
@@ -28,7 +30,7 @@ import { callsToProcess, processTutorCall } from "../src/lib/learning/tutor-revi
 import { and, eq, inArray } from "drizzle-orm";
 import { getDb } from "../src/lib/db/client";
 import { chapters } from "../src/lib/db/schema";
-import { designBookVoices, generateChapter, ingestBook, refreshBookStatus } from "../src/lib/pipeline/jobs";
+import { buildEpisodeTranscript, designBookVoices, generateChapter, ingestBook, refreshBookStatus } from "../src/lib/pipeline/jobs";
 import { booksToIndex, indexBook } from "../src/lib/rag/index-source";
 import { runTick } from "../src/lib/schedule/tick";
 
@@ -54,6 +56,7 @@ async function main() {
     [QUEUES.transcribe, TRANSCRIBE_OPTIONS],
     [QUEUES.index, INDEX_OPTIONS],
     [QUEUES.tutorProcess, TUTOR_PROCESS_OPTIONS],
+    [QUEUES.transcript, TRANSCRIPT_OPTIONS],
   ] as const;
   for (const [name, options] of queues) {
     await boss.createQueue(name, options);
@@ -105,6 +108,10 @@ async function main() {
   await boss.work<TutorProcessJob>(QUEUES.tutorProcess, async ([job]) => {
     console.log(`process tutor call ${job.data.callId}`);
     await processTutorCall(job.data.callId);
+  });
+  await boss.work<TranscriptJob>(QUEUES.transcript, async ([job]) => {
+    console.log(`transcript ${job.data.episodeId}`);
+    await buildEpisodeTranscript(job.data.episodeId);
   });
   await boss.work<IndexJob>(QUEUES.index, async ([job]) => {
     console.log(`index ${job.data.bookId}`);

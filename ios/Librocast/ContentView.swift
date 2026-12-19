@@ -649,6 +649,7 @@ struct NowPlayingView: View {
     @EnvironmentObject private var player: Player
     @Environment(\.dismiss) private var dismiss
     @State private var recordingNote = false
+    @State private var showingLyrics = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -676,6 +677,12 @@ struct NowPlayingView: View {
                     Text(player.current?.showTitle ?? "").foregroundStyle(.secondary)
                 }
                 Spacer()
+                Button { showingLyrics = true } label: {
+                    Image(systemName: "quote.bubble").font(.title2).foregroundStyle(.secondary).frame(width: 36, height: 36)
+                }
+                .buttonStyle(.plain)
+                .disabled(player.current?.episode.serverID == nil)
+                .accessibilityLabel("Ver transcripción")
                 Button { recordingNote = true } label: {
                     Image(systemName: "mic.circle").font(.title2).foregroundStyle(.secondary).frame(width: 36, height: 36)
                 }
@@ -725,6 +732,7 @@ struct NowPlayingView: View {
         .background(LinearGradient(colors: [player.tint, .black], startPoint: .top, endPoint: .bottom).ignoresSafeArea())
         .presentationBackground(.black)
         .sheet(isPresented: $recordingNote) { RecorderSheet() }
+        .sheet(isPresented: $showingLyrics) { LyricsView() }
     }
 }
 
